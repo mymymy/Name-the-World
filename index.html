@@ -341,7 +341,7 @@ path.c.ctx{fill:var(--land);stroke:var(--coast);stroke-width:.6;stroke-opacity:.
 /* A country in the capitals game is the backdrop, and it is also the way you
    reach the city in it - so it takes taps while looking exactly as it did. */
 path.c.ctx.pick{pointer-events:auto;cursor:pointer}
-path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--ok)}
+path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 .gone{display:none}
 /* the counties board replaces the world one outright - its own projection,
    its own sea, nothing of the globe left showing behind it */
@@ -396,7 +396,9 @@ path.c.sel{stroke:var(--live);stroke-width:2.6;stroke-opacity:1}
    as the coast. Drawn last, it cannot be covered by anything. */
 #selring{fill:none;stroke:var(--live);stroke-width:2.6;stroke-opacity:1;
   stroke-linejoin:round;vector-effect:non-scaling-stroke;pointer-events:none}
-#selring.host{stroke:var(--ok);stroke-width:2.2}
+/* In the capitals game it outlines the city's country, in the same colour as
+   the ring on the city, so the two read as one selection. */
+#selring.host{stroke-width:2.2}
 circle.dot{fill:#B9B4A6;stroke:#6E7269;stroke-width:.5;cursor:pointer;vector-effect:non-scaling-stroke}
 circle.dot.out{fill:#DEDCD3;stroke:#B2B6AD;pointer-events:none}
 circle.dot.right{fill:var(--tint,var(--right))}
@@ -819,6 +821,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
             <path id="lbctx"></path>
           </g>
           <path id="selring"></path>
+          <g id="dots"></g>
           <g id="labels" class="hide"></g>
         </g>
       </svg>
@@ -884,7 +887,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 10 oct · v179</span>
+      <span id="build" class="caps">build 10 oct · v180</span>
     </div>
   </div>
 </div>
@@ -2403,14 +2406,18 @@ function buildMap(){
      no smaller than it can be read at - so the one mark that used to mean both
      "a city" and "a country too small to draw" means just the city again, which
      is what a filled circle has meant on every map ever printed. */
+  const dots = document.createDocumentFragment();
   CAP_ENTRY.forEach(e=>{
     const c = document.createElementNS(NS,'circle');
     c.setAttribute('r',DOT_R); c.setAttribute('class','dot'); c.dataset.code = e.code;
-    land.appendChild(c); (nodes[e.code] = nodes[e.code]||[]).push(c);
+    /* Over the selected country's outline, not under it: a capital on the coast
+       sits on the line, and the outline drawn over it cut the dot in two. */
+    dots.appendChild(c); (nodes[e.code] = nodes[e.code]||[]).push(c);
     worldDots.push([e, c]);
   });
   layerHalo.appendChild(halo);
   layerLand.appendChild(land);
+  $('#dots').appendChild(dots);
 
   /* The small shapes last here too, and only the small ones.
 
