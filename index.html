@@ -399,7 +399,11 @@ path.c.sel{stroke:var(--live);stroke-width:2.6;stroke-opacity:1}
 /* In the capitals game it outlines the city's country, in the same colour as
    the ring on the city, so the two read as one selection. */
 #selring.host{stroke-width:2.2}
-circle.dot{fill:#B9B4A6;stroke:#6E7269;stroke-width:.5;cursor:pointer;vector-effect:non-scaling-stroke}
+/* Dark with a light rim, like a town on a printed map, so it reads on land and
+   on sea alike. It was a pale grey-beige with a thin dark edge, which is near
+   enough the colour of both: Nuuk, drawn just off Greenland's coast where the
+   map smooths its fjord away, was all but invisible. */
+circle.dot{fill:var(--coast);stroke:var(--paper);stroke-width:1.2;cursor:pointer;vector-effect:non-scaling-stroke}
 circle.dot.out{fill:#DEDCD3;stroke:#B2B6AD;pointer-events:none}
 circle.dot.right{fill:var(--tint,var(--right))}
 circle.dot.told{fill:var(--told)}
@@ -887,7 +891,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 10 oct · v180</span>
+      <span id="build" class="caps">build 11 oct · v181</span>
     </div>
   </div>
 </div>
