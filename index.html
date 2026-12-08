@@ -27,16 +27,19 @@
   --land:#EDE4D0;
   /* Land that is not in play - the country around a board, and anywhere outside
      the game you are playing. It is told apart from land that is in play by
-     being cooler rather than darker: the paper, the land and the colour of a
-     state you were told are four warm tones inside a narrow band, and darkening
-     this one only walked it into the last of them. A grey has the field to
+     being cooler rather than darker: the paper and the land are warm tones inside
+     a narrow band (as the colour of a state you were told once was), and
+     darkening this one only walked it into them. A grey has the field to
      itself, and can sit at much the same weight without being mistaken for
      anything. */
   --land-out:#DFDDD4;
   --tap:#E2DAC7;          /* a pressed key in the menu, which is not a map */
   --right:#7FA86A;
   --miss:#C25749;
-  --told:#B3AA94;
+  /* Given away: amber, a third colour beside the green and the red, at much
+     their weight. It was a pale beige-grey that sat among the paper and the land
+     and read as faded rather than as an answer - worst on a capital's dot. */
+  --told:#D9A03A;
   --coast:#4A4335;
   --ink:#23282B;
   --ink-2:#5C6266;
@@ -891,7 +894,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 11 oct · v181</span>
+      <span id="build" class="caps">build 8 dec · v182</span>
     </div>
   </div>
 </div>
