@@ -19,6 +19,13 @@ included), which the whole page is set in — names, headings and all. Both are
 served from here rather than fetched from anyone, and the service worker
 precaches them with the page.
 
+The flags are SVGs in each flag's own proportions, from the public-domain
+Wikipedia renders in the `svg-country-flags` npm package, run through svgo and
+given a declared size (longer side 1000) so the page only ever scales them down.
+Two had changed since that package was made and come from elsewhere: Syria's
+2025 flag is drawn by hand, and Kyrgyzstan's 2023 flag is `flag-icons`'s, widened
+to 5:3. Afghanistan is the tricolour, as the UN still has it.
+
 ## lab/
 
 Side experiments, not part of the game.
