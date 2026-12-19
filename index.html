@@ -385,6 +385,11 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   top:auto!important;bottom:var(--askb,74px)!important;transform:none!important}
 #mapwrap.flags #tip{left:50%!important;top:auto!important;bottom:var(--tipb,20px)!important;
   transform:translate(-50%,0)!important}
+/* keyboard up: Next at the right-hand end of the row above the box, the tip at
+   the left-hand end (see layoutFlags) */
+#mapwrap.flags.kb #tools{left:auto;right:var(--edge);bottom:var(--tipb)}
+#mapwrap.flags.kb #tip{left:var(--edge)!important;transform:none!important}
+#mapwrap.flags.kb #tip:after{left:24px}
 /* both carry a pointer aimed at a place on the map; here there is no place */
 #mapwrap.flags #ask:before,#mapwrap.flags #tip:before{display:none}
 #mapwrap.counties #counties,#mapwrap.states #states,#mapwrap.boroughs #boroughs{display:inline}
@@ -897,7 +902,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 19 dec · v183</span>
+      <span id="build" class="caps">build 19 dec · v184</span>
     </div>
   </div>
 </div>
@@ -4162,17 +4167,26 @@ function inView(t, r){
    it, the tip just above the box, and the flag takes whatever is left over
    them. Room for the tip is kept whether or not it is showing, so the flag
    does not jump about each time one comes and goes. */
+/* Next goes up with them, at the right-hand end of the tip's row - it was left
+   at the foot of the screen, under the keys - and the tip moves to the left-hand
+   end so a long one does not run into it. */
+const FLAG_VARS = ['--flagb','--askb','--tipb','--edge'];
 function layoutFlags(){
-  if(S.mode !== 'flags'){ ['--flagb','--askb','--tipb'].forEach(v=>wrap.style.removeProperty(v)); return; }
+  const off = ()=>{ FLAG_VARS.forEach(v=>wrap.style.removeProperty(v)); wrap.classList.remove('kb'); };
+  if(S.mode !== 'flags') return off();
   const r = wrap.getBoundingClientRect();
   const hidden = Math.max(0, r.bottom - kbTop());
-  if(hidden <= 60){ ['--flagb','--askb','--tipb'].forEach(v=>wrap.style.removeProperty(v)); return; }
+  if(hidden <= 60) return off();
   const askB = hidden + 10;
   const askH = ask.classList.contains('on') ? ask.offsetHeight : 0;
+  const askW = ask.offsetWidth || Math.min(330, r.width - 20);
   const tipB = askH ? askB + askH + 8 : askB;
-  const tipH = Math.max(34, tip.classList.contains('on') ? tip.offsetHeight : 0);
+  const tipH = Math.max(36, tip.classList.contains('on') ? tip.offsetHeight : 0,
+                        $('#tools').offsetHeight);
+  wrap.classList.add('kb');
   wrap.style.setProperty('--askb', askB + 'px');
   wrap.style.setProperty('--tipb', tipB + 'px');
+  wrap.style.setProperty('--edge', Math.max(8, (r.width - askW)/2) + 'px');
   wrap.style.setProperty('--flagb', Math.max(0, tipB + tipH - 12) + 'px');
 }
 function placeFloaters(){
@@ -5471,6 +5485,12 @@ $('#restart2').onclick = ()=>{
   restartArmed = setTimeout(disarmRestart, 5000);
 };
 $('#skip').onclick = ()=> $('#skip').classList.contains('result') ? openSheet() : advance();
+/* Over the keyboard in the flags game, pressing Next must not take focus off the
+   input: the keyboard would start to go down mid-tap, taking the button with it,
+   and come straight back up for the next flag. */
+$('#skip').addEventListener('mousedown', e=>{
+  if(S.mode === 'flags' && document.activeElement === find) e.preventDefault();
+});
 
 /* ============ go ============ */
 buildMap();
