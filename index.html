@@ -369,9 +369,12 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 }
 
 #mapwrap.flags #map,#mapwrap.flags #zoom{display:none}
-#mapwrap.flags #flagwrap{display:flex}
+/* With the keyboard up the flag, the box and the tip all have to fit in what is
+   left above it: layoutFlags() works out --flagb, --askb and --tipb, and the
+   flag shrinks to the room it is given rather than going under the keys. */
+#mapwrap.flags #flagwrap{display:flex;bottom:var(--flagb,0px)}
 #flagimg{
-  max-width:min(80vw,430px);max-height:42vh;width:auto;height:auto;
+  max-width:min(80vw,430px);max-height:min(42vh,100%);width:auto;height:auto;min-height:0;
   border:1px solid var(--coast);background:#fff;
   box-shadow:0 10px 24px rgba(20,26,28,.22);
 }
@@ -379,8 +382,8 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 /* centred by being boxed in rather than by being shifted, for the same reason
    the anchored box no longer carries a transform */
 #mapwrap.flags #ask{left:0!important;right:0!important;margin-inline:auto!important;
-  top:auto!important;bottom:74px!important;transform:none!important}
-#mapwrap.flags #tip{left:50%!important;top:auto!important;bottom:20px!important;
+  top:auto!important;bottom:var(--askb,74px)!important;transform:none!important}
+#mapwrap.flags #tip{left:50%!important;top:auto!important;bottom:var(--tipb,20px)!important;
   transform:translate(-50%,0)!important}
 /* both carry a pointer aimed at a place on the map; here there is no place */
 #mapwrap.flags #ask:before,#mapwrap.flags #tip:before{display:none}
@@ -894,7 +897,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 8 dec · v182</span>
+      <span id="build" class="caps">build 19 dec · v183</span>
     </div>
   </div>
 </div>
@@ -4153,7 +4156,27 @@ function inView(t, r){
   }
   return false;
 }
+/* The flags game has no place to hang the box off, so it sits near the foot of
+   the screen - which is where the keyboard comes up, and on a phone it covered
+   the box and half the flag. While the keyboard is up, the box sits just above
+   it, the tip just above the box, and the flag takes whatever is left over
+   them. Room for the tip is kept whether or not it is showing, so the flag
+   does not jump about each time one comes and goes. */
+function layoutFlags(){
+  if(S.mode !== 'flags'){ ['--flagb','--askb','--tipb'].forEach(v=>wrap.style.removeProperty(v)); return; }
+  const r = wrap.getBoundingClientRect();
+  const hidden = Math.max(0, r.bottom - kbTop());
+  if(hidden <= 60){ ['--flagb','--askb','--tipb'].forEach(v=>wrap.style.removeProperty(v)); return; }
+  const askB = hidden + 10;
+  const askH = ask.classList.contains('on') ? ask.offsetHeight : 0;
+  const tipB = askH ? askB + askH + 8 : askB;
+  const tipH = Math.max(34, tip.classList.contains('on') ? tip.offsetHeight : 0);
+  wrap.style.setProperty('--askb', askB + 'px');
+  wrap.style.setProperty('--tipb', tipB + 'px');
+  wrap.style.setProperty('--flagb', Math.max(0, tipB + tipH - 12) + 'px');
+}
 function placeFloaters(){
+  layoutFlags();
   if(!anchorTarget) return;
   const a = anchorFor(anchorTarget); if(!a) return;
   const r = wrap.getBoundingClientRect();
@@ -4773,7 +4796,14 @@ function advance(){
   }
   const from = S.sel ? BY_CODE[S.sel] : null;
   let pick = rest[0];
-  if(from && from.c){
+  /* A flag has no place, so "the nearest one still to name" found nothing and
+     the game went down the list from Afghanistan. Any flag still to name, then,
+     other than the one just skipped. */
+  if(S.mode === 'flags'){
+    const pool = rest.length > 1 ? rest.filter(e=>e.code !== S.sel) : rest;
+    pick = pool[Math.floor(Math.random()*pool.length)];
+  }
+  else if(from && from.c){
     let best = Infinity;
     for(const e of rest){
       if(!e.c) continue;
