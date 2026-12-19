@@ -375,13 +375,10 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #mapwrap.flags #flagwrap{display:flex;bottom:var(--flagb,0px)}
 #flagimg{
   max-width:min(80vw,430px);max-height:min(42vh,100%);width:auto;height:auto;min-height:0;
-  border:1px solid var(--coast);background:#fff;
-  box-shadow:0 10px 24px rgba(20,26,28,.22);
+  /* No outline: the flag stands on the paper by its shadow alone, which follows
+     its own edge - so Nepal, the one that is not a rectangle, keeps its shape. */
+  filter:drop-shadow(0 8px 10px rgba(20,26,28,.26));
 }
-/* Nepal is the one flag that is not a rectangle: no box round it, and a shadow
-   that follows its own outline. It carries its own blue edge. */
-#flagimg.shaped{border:0;background:none;box-shadow:none;
-  filter:drop-shadow(0 8px 10px rgba(20,26,28,.26))}
 /* nothing to anchor to, so the question sits in the middle of its own accord */
 /* centred by being boxed in rather than by being shifted, for the same reason
    the anchored box no longer carries a transform */
@@ -906,7 +903,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 19 dec · v186</span>
+      <span id="build" class="caps">build 19 dec · v187</span>
     </div>
   </div>
 </div>
@@ -4696,7 +4693,6 @@ function cancelHold(){ clearTimeout(holdTimer); holdTimer = 0; }
 function showFlag(t){
   const img = $('#flagimg');
   img.src = 'flags/' + t.iso + '.svg';
-  img.classList.toggle('shaped', t.iso === 'NPL');
   img.alt = S.ans[t.code] ? ('Flag of ' + t.name) : 'Flag to name';
 }
 function select(code){
