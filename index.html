@@ -983,7 +983,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v217</span>
+      <span id="build" class="caps">build 20 dec · v218</span>
     </div>
   </div>
 </div>
@@ -4286,7 +4286,10 @@ function inView(t, r){
    (A learnt figure was tried, from how far iOS shoved the page up - but it
    shoves it whether or not the box is covered, and the figure grew with every
    flag until the flag had no room. A fixed 52px more was then far too much.) */
-const flagExtra = -40;
+/* 44px kept over the reported keyboard rather than 24: with Chrome's address
+   strip over it, 24 left the box close enough to the strip that iOS shoved
+   the page up to show it, header and the top of the card off the screen. */
+const flagExtra = -20;
 try{ store && store.removeItem('name-the-world/kb-extra'); }catch(e){}
 /* and once the keyboard has gone, the page back where it belongs */
 find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window.scrollTo(0, 0), 60); });
@@ -4345,7 +4348,13 @@ function flagKeyboard(r, vv){
     /* remembered once it has stopped moving, not on the way up */
     settleKb = kb; clearTimeout(settleT);
     settleT = setTimeout(()=>{ lastKb = settleKb;
-      try{ store && store.setItem('name-the-world/kb', String(lastKb)); }catch(e){} }, 400);
+      try{ store && store.setItem('name-the-world/kb', String(lastKb)); }catch(e){}
+      /* the keyboard is up and has stopped moving, and the card is already
+         sized for it: if iOS shoved the page up on the way, put it back - one
+         move, with nothing else moving at the same time */
+      const v = window.visualViewport;
+      if(S.mode === 'flags' && (scrollY > 0 || (v && v.offsetTop > 0))) window.scrollTo(0, 0);
+    }, 400);
   }
   /* Just focused: the room is made at once for the keyboard as last seen,
      before it is up, so the box is already clear of it when it lands and iOS
