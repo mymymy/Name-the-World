@@ -719,6 +719,13 @@ circle.dot.sel{stroke:var(--live);stroke-width:2.4}
 #sheetlist .r.go:hover .lead{border-bottom-color:var(--ink-3)}
 #sheetlist .r .lead{flex:1;border-bottom:1px dotted var(--rule);margin:0 6px;transform:translateY(-4px)}
 #sheetlist .r .was{color:var(--no);font-size:13px;white-space:nowrap}
+/* a flag the size of a word, with the same line round it as on the card, in a
+   slot of one width so the names line up whatever the flag's shape */
+#sheetlist .r .slot{flex:0 0 30px;align-self:center;display:flex;justify-content:center;margin-right:10px}
+#sheetlist .r .thumb{max-height:16px;max-width:30px;width:auto;height:auto;display:block;
+  border-radius:1px;
+  filter:drop-shadow(.5px 0 0 rgba(0,0,0,.7)) drop-shadow(-.5px 0 0 rgba(0,0,0,.7))
+    drop-shadow(0 .5px 0 rgba(0,0,0,.7)) drop-shadow(0 -.5px 0 rgba(0,0,0,.7))}
 #sheetfoot{padding:11px var(--pad);border-top:1px solid var(--rule);display:flex;gap:8px;flex-wrap:wrap}
 #sheetfoot button{background:none;border:1px solid var(--ink);border-radius:4px;padding:7px 11px}
 #sheetfoot button.key{background:var(--live);border-color:var(--live);color:#fff}
@@ -988,7 +995,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v221</span>
+      <span id="build" class="caps">build 20 dec · v222</span>
     </div>
   </div>
 </div>
@@ -5363,7 +5370,10 @@ function openSheet(){
       r.className = 'r' + (where ? ' go' : '');
       if(where){ r.type = 'button'; r.onclick = ()=> showMe(e.code); }
       const of = e.of ? ` <small>${esc(e.of)}</small>` : '';
-      r.innerHTML = `<span>${esc(e.name)}${of}</span><span class="lead"></span>` +
+      /* in the flags game, the flag itself beside its name - the name alone is
+         the half of it you already know */
+      const thumb = e.isFlag ? `<span class="slot"><img class="thumb" src="flags/${e.iso}.svg" alt="" loading="lazy"></span>` : '';
+      r.innerHTML = `${thumb}<span>${esc(e.name)}${of}</span><span class="lead"></span>` +
         `<span class="was">${a && !a.told ? 'you said ' + esc(a.given) : (a && a.told ? 'shown' : 'not named')}</span>`;
       list.appendChild(r);
     });
