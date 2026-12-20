@@ -928,7 +928,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v202</span>
+      <span id="build" class="caps">build 20 dec · v203</span>
     </div>
   </div>
 </div>
@@ -4214,6 +4214,16 @@ find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window
 /* Laid out the moment the box takes focus, before the keyboard is up: kbTop()
    assumes one is coming, so the box is already above where it will be, and iOS
    has no call to shove the page up to show it. */
+/* Chrome can put the keyboard away and leave the box focused; tapping it
+   again brings the keyboard back with no focus event, so the tap itself has
+   to make the room. */
+find.addEventListener('pointerdown', ()=>{
+  if(S.mode !== 'flags' || document.activeElement !== find) return;
+  focusAt = performance.now();
+  wrap.classList.add('snap'); layoutFlags();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>wrap.classList.remove('snap')));
+  setTimeout(layoutFlags, 1300);
+});
 find.addEventListener('focus', ()=>{
   focusAt = performance.now();
   if(S.mode === 'flags'){
@@ -5737,16 +5747,23 @@ $('#prev').onclick = ()=>{ if(flagBack.length) slideCard(-1, previous); };
    little and comes back. */
 (()=>{
   const wrapEl = $('#flagwrap'), card = $('#flagcard');
-  let x0 = 0, y0 = 0, t0 = 0, id = null;
+  let x0 = 0, y0 = 0, t0 = 0, id = null, dragging = false;
+  /* The touch is only taken once it is plainly a sideways drag. Taking it on
+     the way down - as this did - swallowed a tap on the box, which is on the
+     card now: it took focus, but iOS never brought the keyboard up. */
   wrapEl.addEventListener('pointerdown', e=>{
     if(S.mode !== 'flags' || id !== null || flying) return;
-    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = performance.now();
-    try{ wrapEl.setPointerCapture(id); }catch(err){}
-    card.classList.remove('slide');
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dragging = false;
   });
   wrapEl.addEventListener('pointermove', e=>{
     if(e.pointerId !== id) return;
     let dx = e.clientX - x0; const dy = e.clientY - y0;
+    if(!dragging){
+      if(Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy)) return;
+      dragging = true;
+      try{ wrapEl.setPointerCapture(id); }catch(err){}
+      card.classList.remove('slide');
+    }
     if(Math.abs(dx) <= Math.abs(dy)) return;
     const side = dx < 0 ? 1 : -1;
     if(side < 0 && !flagBack.length){ dropStandIn(); dx *= 0.25; }
@@ -5765,6 +5782,8 @@ $('#prev').onclick = ()=>{ if(flagBack.length) slideCard(-1, previous); };
   const end = e=>{
     if(e.pointerId !== id) return;
     id = null;
+    if(!dragging) return;                // a tap: left to whatever was tapped
+    dragging = false;
     const dx = e.clientX - x0, dy = e.clientY - y0, dt = performance.now() - t0;
     const swipe = e.type === 'pointerup' && Math.abs(dx) > 48 && Math.abs(dx) > 1.5*Math.abs(dy) && dt < 800;
     if(!swipe) return goBack();
