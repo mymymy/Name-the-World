@@ -373,22 +373,30 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
    left above it: layoutFlags() works out --flagb, --askb and --tipb, and the
    flag shrinks to the room it is given rather than going under the keys. */
 #mapwrap.flags #flagwrap{display:flex;bottom:var(--flagb,0px)}
+/* Each flag is on a card, with the next one peeking out from under it, and the
+   card is what a swipe moves: it follows the finger, tilting a little, and is
+   thrown off the side it was swiped to, the next card rising in its place. The
+   buttons throw it the same way. The card is as wide as the box below it. */
+#flagstack{position:relative;display:flex;margin-bottom:12px}
+#flagstack::before{content:'';position:absolute;inset:0;border-radius:14px;
+  background:var(--panel);transform:translateY(12px) scale(.93);
+  box-shadow:0 4px 12px rgba(20,26,28,.14)}
+#flagcard{position:relative;display:flex;padding:12px;border-radius:14px;
+  background:var(--panel);box-shadow:0 10px 26px rgba(20,26,28,.24);
+  will-change:transform}
 #flagimg{
-  /* as wide as the box below it, or wider on a big screen; as tall as the room
-     left above the box allows (see layoutFlags) */
-  max-width:var(--fw,min(80vw,430px));max-height:var(--fh,min(42vh,100%));width:auto;height:auto;min-height:0;
-  /* No outline: the flag stands on the paper by its shadow alone, which follows
-     its own edge - so Nepal, the one that is not a rectangle, keeps its shape. */
-  filter:drop-shadow(0 8px 10px rgba(20,26,28,.26));
+  /* sized in pixels by layoutFlags(): the card's width less its padding, and
+     whatever height is left above the box */
+  max-width:var(--fw,min(80vw,406px));max-height:var(--fh,42vh);width:auto;height:auto;min-height:0;
+  /* no outline - a close shadow is enough to show where a white edge ends, and
+     it follows Nepal's own shape */
+  filter:drop-shadow(0 1px 2px rgba(20,26,28,.28));
   -webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
 }
-/* a swipe: the flag follows the finger, and the next one slides in from the
-   side it was swiped towards (see the swipe handler) */
-#flagimg.back{transition:transform .18s ease-out}
-@keyframes flagFromR{from{transform:translateX(56px);opacity:0}to{transform:none;opacity:1}}
-@keyframes flagFromL{from{transform:translateX(-56px);opacity:0}to{transform:none;opacity:1}}
-#flagimg.in-r{animation:flagFromR .2s ease-out}
-#flagimg.in-l{animation:flagFromL .2s ease-out}
+#flagcard.back{transition:transform .2s ease-out}
+#flagcard.fly{transition:transform .2s ease-in, opacity .2s ease-in}
+@keyframes cardRise{from{transform:translateY(12px) scale(.93);opacity:.6}to{transform:none;opacity:1}}
+#flagcard.rise{animation:cardRise .22s ease-out}
 /* nothing to anchor to, so the question sits in the middle of its own accord */
 /* centred by being boxed in rather than by being shifted, for the same reason
    the anchored box no longer carries a transform */
@@ -852,7 +860,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
         </g>
       </svg>
       <div id="flagwrap">
-        <img id="flagimg" alt="Flag to name">
+        <div id="flagstack"><div id="flagcard"><img id="flagimg" alt="Flag to name"></div></div>
       </div>
       <canvas id="confetti"></canvas>
       <div id="toast"></div>
@@ -914,7 +922,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v193</span>
+      <span id="build" class="caps">build 20 dec · v194</span>
     </div>
   </div>
 </div>
@@ -4200,6 +4208,7 @@ find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window
 find.addEventListener('focus', ()=>{ if(S.mode === 'flags') layoutFlags(); });
 /* the flag is as wide as the box under it - or, on a big screen where the box is
    small, as wide as it used to be */
+const CARD_PAD = 24;   // the card's padding, both sides together
 function flagW(r){
   const askW = ask.offsetWidth || Math.min(r.width > 600 ? 258 : 330, r.width - 20);
   return Math.round(Math.max(askW, Math.min(430, r.width * 0.8)));
@@ -4218,7 +4227,8 @@ function layoutFlags(){
        or above the box, when that is up - rather than in their row */
     off();
     const up = ask.classList.contains('on');
-    wrap.style.setProperty('--fw', flagW(r) + 'px');
+    wrap.style.setProperty('--fw', (flagW(r) - CARD_PAD) + 'px');
+    wrap.style.setProperty('--fh', Math.max(60, Math.min(innerHeight * 0.42, r.height - 220)) + 'px');
     wrap.style.setProperty('--tipb', (up ? 74 + ask.offsetHeight + 8 : 58) + 'px');
     return;
   }
@@ -4229,14 +4239,17 @@ function layoutFlags(){
   const tipB = askH ? askB + askH + 8 : askB;
   const tipH = Math.max(34, tip.classList.contains('on') ? tip.offsetHeight : 0);
   wrap.classList.add('kb');
-  wrap.style.setProperty('--fw', flagW(r) + 'px');
-  wrap.style.setProperty('--fh', '100%');
+  wrap.style.setProperty('--fw', (flagW(r) - CARD_PAD) + 'px');
   wrap.style.setProperty('--toolsb', toolsB + 'px');
   wrap.style.setProperty('--askb', askB + 'px');
   wrap.style.setProperty('--tipb', tipB + 'px');
   wrap.style.setProperty('--edge', Math.max(8, (r.width - askW)/2) + 'px');
   /* and whatever happens, room for a flag: at least 120px of it */
-  wrap.style.setProperty('--flagb', Math.max(0, Math.min(r.height - 160, tipB + tipH - 12)) + 'px');
+  const flagB = Math.max(0, Math.min(r.height - 160, tipB + tipH - 12));
+  wrap.style.setProperty('--flagb', flagB + 'px');
+  /* the flag's height: what is left, less the wrapper's padding, the card's and
+     the card peeking out underneath */
+  wrap.style.setProperty('--fh', Math.max(60, r.height - flagB - 24 - CARD_PAD - 12) + 'px');
 }
 function placeFloaters(){
   layoutFlags();
@@ -4738,15 +4751,38 @@ let holdTimer = 0;
 function hold(fn, ms){ clearTimeout(holdTimer); holdTimer = setTimeout(fn, ms); }
 function cancelHold(){ clearTimeout(holdTimer); holdTimer = 0; }
 
-let slideDir = 0;     // 1: the new flag comes in from the right, -1: from the left
+let flagReq = 0;      // only the latest flag asked for may land on the card
 function showFlag(t){
-  const img = $('#flagimg');
-  img.src = 'flags/' + t.iso + '.svg';
-  img.alt = S.ans[t.code] ? ('Flag of ' + t.name) : 'Flag to name';
-  img.classList.remove('in-r', 'in-l', 'back');
-  img.style.transform = '';
-  if(slideDir && !calm){ void img.offsetWidth; img.classList.add(slideDir > 0 ? 'in-r' : 'in-l'); }
-  slideDir = 0;
+  const img = $('#flagimg'), card = $('#flagcard');
+  const my = ++flagReq;
+  const src = 'flags/' + t.iso + '.svg';
+  const alt = S.ans[t.code] ? ('Flag of ' + t.name) : 'Flag to name';
+  const put = ()=>{
+    if(my !== flagReq) return;
+    img.src = src; img.alt = alt;
+    card.classList.remove('fly', 'back', 'rise');
+    card.style.transform = ''; card.style.opacity = '';
+    if(!calm){ void card.offsetWidth; card.classList.add('rise'); }
+  };
+  if(img.getAttribute('src') === src){ img.alt = alt; card.style.transform = ''; card.style.opacity = ''; card.classList.remove('fly'); return; }
+  /* decoded first, so the card does not rise at one size and jump to another */
+  const pre = new Image(); pre.src = src;
+  (pre.decode ? pre.decode() : Promise.resolve()).then(put, put);
+}
+/* Throw the card off the side - dir 1 to the left, for the next flag; -1 to the
+   right, for the one before - then do what was asked, which brings the next
+   card up. */
+let flying = false;
+function flyCard(dir, then){
+  const card = $('#flagcard');
+  if(calm){ then(); return; }
+  if(flying) return;
+  flying = true;
+  card.classList.remove('back', 'rise');
+  card.classList.add('fly');
+  card.style.transform = `translateX(${-dir * 130}%) rotate(${-dir * 14}deg)`;
+  card.style.opacity = '0';
+  setTimeout(()=>{ flying = false; then(); }, 190);
 }
 function select(code){
   cancelHold(); clearWaiting();
@@ -4866,7 +4902,6 @@ function forgetFlags(){ flagBack = []; flagFwd = []; syncPrev(); }
 function previous(){
   if(!flagBack.length) return;
   if(S.sel) flagFwd.push(S.sel);
-  slideDir = -1;
   select(flagBack.pop());
 }
 
@@ -4880,7 +4915,6 @@ function advance(){
   if(S.mode === 'flags'){
     if(!S.sel) forgetFlags();
     else {
-      slideDir = 1;
       flagBack.push(S.sel);
       if(flagBack.length > 300) flagBack.shift();
       if(flagFwd.length){ select(flagFwd.pop()); return; }
@@ -5563,39 +5597,47 @@ $('#restart2').onclick = ()=>{
   $('#restart2').textContent = 'Tap again to forget them';
   restartArmed = setTimeout(disarmRestart, 5000);
 };
-$('#skip').onclick = ()=> $('#skip').classList.contains('result') ? openSheet() : advance();
+$('#skip').onclick = ()=>{
+  if($('#skip').classList.contains('result')) return openSheet();
+  if(S.mode === 'flags' && S.sel) return flyCard(1, advance);
+  advance();
+};
 /* Over the keyboard in the flags game, pressing Next must not take focus off the
    input: the keyboard would start to go down mid-tap, taking the button with it,
    and come straight back up for the next flag. */
-$('#prev').onclick = previous;
-/* Swipe the flag: left for the next one, right for the one before - the same as
-   the two buttons. The flag follows the finger while it is down, and springs
-   back if the move was too short, too slow or more up and down than across. */
+$('#prev').onclick = ()=>{ if(flagBack.length) flyCard(-1, previous); };
+/* Swipe the card: left for the next flag, right for the one before - the same
+   as the two buttons. The card follows the finger while it is down, and springs
+   back if the move was too short, too slow or more up and down than across, or
+   if there is nothing before it to go back to. */
 (()=>{
-  const wrapEl = $('#flagwrap'), img = $('#flagimg');
+  const wrapEl = $('#flagwrap'), card = $('#flagcard');
   let x0 = 0, y0 = 0, t0 = 0, id = null;
   wrapEl.addEventListener('pointerdown', e=>{
-    if(S.mode !== 'flags' || id !== null) return;
+    if(S.mode !== 'flags' || id !== null || flying) return;
     id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = performance.now();
     try{ wrapEl.setPointerCapture(id); }catch(err){}
-    img.classList.remove('back', 'in-r', 'in-l');
+    card.classList.remove('back', 'rise');
   });
   wrapEl.addEventListener('pointermove', e=>{
     if(e.pointerId !== id) return;
     const dx = e.clientX - x0, dy = e.clientY - y0;
-    if(Math.abs(dx) > Math.abs(dy)) img.style.transform = `translateX(${dx * 0.6}px)`;
+    if(Math.abs(dx) > Math.abs(dy)) card.style.transform = `translateX(${dx}px) rotate(${dx * 0.04}deg)`;
   });
+  const springBack = ()=>{ card.classList.add('back'); card.style.transform = ''; };
   const end = e=>{
     if(e.pointerId !== id) return;
     id = null;
     const dx = e.clientX - x0, dy = e.clientY - y0, dt = performance.now() - t0;
     const swipe = e.type === 'pointerup' && Math.abs(dx) > 48 && Math.abs(dx) > 1.5*Math.abs(dy) && dt < 800;
-    const fwd = dx < 0;
-    if(swipe && !fwd && !flagBack.length) return springBack();
     if(!swipe) return springBack();
-    if(fwd) $('#skip').click(); else previous();
+    if(dx < 0){
+      if($('#skip').classList.contains('result')){ springBack(); return openSheet(); }
+      return flyCard(1, advance);
+    }
+    if(!flagBack.length) return springBack();
+    flyCard(-1, previous);
   };
-  const springBack = ()=>{ img.classList.add('back'); img.style.transform = ''; };
   wrapEl.addEventListener('pointerup', end);
   wrapEl.addEventListener('pointercancel', end);
 })();
