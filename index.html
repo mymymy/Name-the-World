@@ -432,6 +432,18 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   font-size:14px;line-height:1.4;color:var(--ink-3)}
 #flagwrong[hidden]{display:none}
 #flagwrong span{text-decoration:line-through;white-space:nowrap}
+/* On a phone the chips and the way out share one strip under the input, the
+   chips scrolling sideways and Reveal kept at the end, rather than a strip
+   each - every line the box grows by is taken off the flag. */
+@media (max-width:760px){
+  #mapwrap.flags #ask.on{display:flex;flex-wrap:wrap;align-items:center}
+  #mapwrap.flags #asktop{flex:1 0 100%}
+  #mapwrap.flags #sug{flex:1 1 0;min-width:0;padding:5px 6px;border-radius:0 0 0 7px}
+  #mapwrap.flags #sug .row{padding:5px 11px}
+  #mapwrap.flags #askfoot{flex:0 1 auto;align-self:stretch;align-items:center;border-top:1px solid var(--rule)}
+  #mapwrap.flags #sug:not(:empty) + #askfoot{border-left:1px solid var(--rule)}
+  #mapwrap.flags #sug:empty + #askfoot{flex:1 1 auto}
+}
 /* the card says all of it, so the floating tip is not needed in this game */
 #mapwrap.flags #tip{display:none!important}
 /* inside the card: the box across its foot, the tip centred above it */
@@ -957,7 +969,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v210</span>
+      <span id="build" class="caps">build 20 dec · v211</span>
     </div>
   </div>
 </div>
@@ -5826,6 +5838,8 @@ $('#prev').onclick = ()=>{ if(flagBack.length) slideCard(-1, previous); };
      card now: it took focus, but iOS never brought the keyboard up. */
   wrapEl.addEventListener('pointerdown', e=>{
     if(S.mode !== 'flags' || id !== null || flying) return;
+    /* the chips scroll sideways themselves: a drag along them is theirs */
+    if(e.target.closest && e.target.closest('#sug')) return;
     id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dragging = false;
   });
   wrapEl.addEventListener('pointermove', e=>{
