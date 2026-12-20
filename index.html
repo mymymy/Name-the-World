@@ -6,6 +6,12 @@
 <title>Name the World</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#F2EDE0">
+<!-- Not a phone number, an address or a date, whatever the browser thinks: Chrome
+     on iPhone read "6 + 7 of 199 ... New Zealand Australia" as an address,
+     underlined the names and opened Google Maps when one was tapped. The first
+     turns off Chrome's own detection, the second Safari's. -->
+<meta name="chrome" content="nointentdetection">
+<meta name="format-detection" content="telephone=no, address=no, email=no, date=no">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <!-- the standard tag current iOS reads; the apple- one it replaces is deprecated
@@ -975,7 +981,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v214</span>
+      <span id="build" class="caps">build 20 dec · v215</span>
     </div>
   </div>
 </div>
