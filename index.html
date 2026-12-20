@@ -419,19 +419,20 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagcard.ok::before{background:var(--right)}
 #flagcard.told::before{background:var(--told)}
 #flagcard.miss::before{background:var(--miss)}
+/* the answer, centred where the box was: in a green box when it was named, on
+   the card itself when it was given away */
 #flagresult{position:absolute;left:16px;right:16px;bottom:16px;padding:10px 14px;
-  border-radius:10px;border-left:5px solid;line-height:1.2}
+  border-radius:10px;line-height:1.2;text-align:center}
 #flagresult[hidden],#flagwrong[hidden]{display:none}
-#flagresult.ok{border-color:var(--right);background:#EEF4EA}
-#flagresult.told{border-color:var(--told);background:#FBF1DE}
+#flagresult.ok{background:#E3EEDB}
 #flagresult .st{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 #flagresult.ok .st{color:var(--ok)}
 #flagresult.told .st{color:#8A5A0A}
 #flagresult .nm{font-size:24px;font-weight:700;color:var(--ink);margin-top:2px}
-#flagresult .wr,#flagwrong{font-size:13px;color:var(--no)}
-#flagresult .wr:empty{display:none}
-#flagresult .wr{margin-top:4px}
-#flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);text-align:center}
+/* the wrong guesses, one to a line and struck through, over the box or the answer */
+#flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);text-align:center;
+  font-size:14px;line-height:1.4;color:var(--ink-3)}
+#flagwrong div{text-decoration:line-through}
 /* the card says all of it, so the floating tip is not needed in this game */
 #mapwrap.flags #tip{display:none!important}
 /* inside the card: the box across its foot, the tip centred above it */
@@ -894,7 +895,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
       </svg>
       <div id="flagwrap">
         <div id="flagcard"><div id="flagbox"><img id="flagimg" alt="Flag to name"></div>
-          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div><div class="wr"></div></div>
+          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div></div>
           <div id="flagwrong" aria-live="polite"></div></div>
       </div>
       <canvas id="confetti"></canvas>
@@ -957,7 +958,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v206</span>
+      <span id="build" class="caps">build 20 dec · v207</span>
     </div>
   </div>
 </div>
@@ -2685,10 +2686,10 @@ function flagStatus(){
     res.className = a.ok ? 'ok' : 'told';
     res.querySelector('.st').textContent = a.ok ? 'Correct' : 'Revealed';
     res.querySelector('.nm').textContent = t.name;
-    res.querySelector('.wr').textContent = wrong.length ? 'Not ' + wrong.join(' \u00b7 ') : '';
   }
-  wrongEl.hidden = settled || !wrong.length;
-  wrongEl.textContent = wrong.length ? 'Not ' + wrong.join(' \u00b7 ') : '';
+  wrongEl.hidden = !wrong.length;
+  wrongEl.replaceChildren(...wrong.map(n => { const d = document.createElement('div'); d.textContent = n; return d; }));
+  layoutFlags();
 }
 /* A marker on a country too small to make out is an aid, not the thing being
    asked about. It should hold its size on screen however far in you go, and
@@ -4370,15 +4371,19 @@ function layoutFlags(){
   const toolsH = $('#tools').offsetHeight || 36;
   const cardB = toolsB + toolsH + 10;
   const cardL = Math.max(10, (r.width - 520) / 2);
-  const askH = ask.offsetHeight || 45;
-  const tipB = 16 + askH + 8;
+  /* what sits across the foot of the card - the box, or the answer once it is
+     settled - and the wrong guesses over that, as many lines as there are */
+  const res = $('#flagresult'), wl = $('#flagwrong');
+  const lowH = res && !res.hidden ? res.offsetHeight : (ask.offsetHeight || 45);
+  const tipB = 16 + lowH + 8;
+  const listH = wl && !wl.hidden ? wl.offsetHeight : 0;
   wrap.style.setProperty('--cardl', cardL + 'px');
   wrap.style.setProperty('--cardb', cardB + 'px');
   wrap.style.setProperty('--toolsb', toolsB + 'px');
   wrap.style.setProperty('--tipb', tipB + 'px');
   /* room for the tip is kept whether or not one is showing, so the flag does
      not jump each time one comes and goes */
-  wrap.style.setProperty('--boxb', (tipB + 34 + 8) + 'px');
+  wrap.style.setProperty('--boxb', (tipB + Math.max(34, listH) + 8) + 'px');
 }
 function placeFloaters(){
   layoutFlags();
