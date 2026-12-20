@@ -412,6 +412,28 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
    the thing to press */
 #mapwrap.flags #tools button{background:none;border:0;box-shadow:none;padding:10px 6px;color:var(--ink-2)}
 #mapwrap.flags #tools button.waiting{background:none;color:var(--ok);font-weight:700}
+/* how the flag stands: a strip across the top of the card, and once settled,
+   the answer in place of the box */
+#flagcard::before{content:'';position:absolute;left:0;right:0;top:0;height:6px;
+  border-radius:18px 18px 0 0;background:transparent;transition:background .2s}
+#flagcard.ok::before{background:var(--right)}
+#flagcard.told::before{background:var(--told)}
+#flagcard.miss::before{background:var(--miss)}
+#flagresult{position:absolute;left:16px;right:16px;bottom:16px;padding:10px 14px;
+  border-radius:10px;border-left:5px solid;line-height:1.2}
+#flagresult[hidden],#flagwrong[hidden]{display:none}
+#flagresult.ok{border-color:var(--right);background:#EEF4EA}
+#flagresult.told{border-color:var(--told);background:#FBF1DE}
+#flagresult .st{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+#flagresult.ok .st{color:var(--ok)}
+#flagresult.told .st{color:#8A5A0A}
+#flagresult .nm{font-size:24px;font-weight:700;color:var(--ink);margin-top:2px}
+#flagresult .wr,#flagwrong{font-size:13px;color:var(--no)}
+#flagresult .wr:empty{display:none}
+#flagresult .wr{margin-top:4px}
+#flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);text-align:center}
+/* the card says all of it, so the floating tip is not needed in this game */
+#mapwrap.flags #tip{display:none!important}
 /* inside the card: the box across its foot, the tip centred above it */
 #mapwrap.flags #ask{left:16px!important;right:16px!important;width:auto!important;max-width:none!important;
   top:auto!important;bottom:16px!important;transform:none!important;box-shadow:none}
@@ -871,7 +893,9 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
         </g>
       </svg>
       <div id="flagwrap">
-        <div id="flagcard"><div id="flagbox"><img id="flagimg" alt="Flag to name"></div></div>
+        <div id="flagcard"><div id="flagbox"><img id="flagimg" alt="Flag to name"></div>
+          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div><div class="wr"></div></div>
+          <div id="flagwrong" aria-live="polite"></div></div>
       </div>
       <canvas id="confetti"></canvas>
       <div id="toast"></div>
@@ -933,7 +957,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v205</span>
+      <span id="build" class="caps">build 20 dec · v206</span>
     </div>
   </div>
 </div>
@@ -2641,6 +2665,30 @@ function paintMap(){
   sizeDots();
   syncSelRing();
   drawLabels();
+  if(S.mode === 'flags') flagStatus();
+}
+/* The card says how this flag stands. Settled - named, or given away - the box
+   makes way for the answer: the name, the word for how it went, and anything
+   said wrong before it. Still open after a wrong guess, the guesses so far sit
+   in red over the box. And a strip across the top of the card in the colour of
+   the answer: green named, amber given away, red guessed wrong so far. */
+function flagStatus(){
+  const card = $('#flagcard'), res = $('#flagresult'), wrongEl = $('#flagwrong');
+  const t = S.sel && BY_CODE[S.sel], a = t && S.ans[t.code];
+  const wrong = (a && a.wrong || []).map(c => BY_CODE[c] && BY_CODE[c].name).filter(Boolean);
+  const settled = !!(a && (a.ok || a.told));
+  card.classList.toggle('ok', !!(a && a.ok));
+  card.classList.toggle('told', !!(a && a.told));
+  card.classList.toggle('miss', !!(a && !a.ok && !a.told));
+  res.hidden = !settled;
+  if(settled){
+    res.className = a.ok ? 'ok' : 'told';
+    res.querySelector('.st').textContent = a.ok ? 'Correct' : 'Revealed';
+    res.querySelector('.nm').textContent = t.name;
+    res.querySelector('.wr').textContent = wrong.length ? 'Not ' + wrong.join(' \u00b7 ') : '';
+  }
+  wrongEl.hidden = settled || !wrong.length;
+  wrongEl.textContent = wrong.length ? 'Not ' + wrong.join(' \u00b7 ') : '';
 }
 /* A marker on a country too small to make out is an aid, not the thing being
    asked about. It should hold its size on screen however far in you go, and
@@ -5097,6 +5145,8 @@ function reveal(code){
   const t = BY_CODE[code];
   const was = S.ans[code];
   S.ans[code] = {given:t.name, ok:false, told:true, n: was && was.n ? was.n : taken() + 1};
+  /* the wrong guesses before giving up are still worth showing, and knowing */
+  if(was && was.wrong) S.ans[code].wrong = was.wrong.slice();
   closeAsk(); render();
   showTip(t, 'tell', t.name);
   if(!finish()) waiting();
