@@ -69,7 +69,12 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%}
-body{
+/* Pinned to the screen, so there is no page to scroll. It had 74px of scroll
+   in it on a phone, and Chrome used them: tapping the box in the flags game
+   scrolled the whole page up to show it, header and the top of the card off
+   the screen, and everything worked out after that was worked out from there. */
+html{overflow:hidden}
+body{position:fixed;inset:0;
   margin:0;background:var(--paper);color:var(--ink);
   font-family:'Faculty Glyphic',"Helvetica Neue",Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   font-size:15px;-webkit-text-size-adjust:100%;overflow:hidden;
@@ -983,7 +988,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v218</span>
+      <span id="build" class="caps">build 20 dec · v219</span>
     </div>
   </div>
 </div>
