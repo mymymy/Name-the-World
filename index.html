@@ -373,9 +373,15 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
    (see render), so a swipe carries the whole question away at once. Where it
    sits is worked out by layoutFlags(): above Previous and Next, which stay put
    underneath, and above the keyboard when that is up. */
-#flagcard{position:absolute;left:var(--cardl,10px);right:var(--cardl,10px);
+#flagcard,.flagnext{position:absolute;left:var(--cardl,10px);right:var(--cardl,10px);
   top:10px;bottom:var(--cardb,56px);border-radius:18px;background:var(--panel);
   box-shadow:0 10px 28px rgba(20,26,28,.22);will-change:transform}
+/* The slide beside it while one is being dragged or slid along: an empty card
+   with an empty box, standing in for the next until it is known - which flag
+   comes next is only decided once the move is made. */
+.flagnext .fakebox{position:absolute;left:16px;right:16px;bottom:16px;height:var(--fakeh,45px);
+  box-sizing:border-box;border:1px solid var(--ink);border-radius:8px;
+  display:flex;align-items:center;padding:0 12px;font-size:16px;color:var(--ink-3)}
 /* The flag fills its share of the card and is fitted inside it by its own
    shape - object-fit, not a box that shrinks to the picture, which WebKit
    sized from the widest the picture could be and left a gap at the side of
@@ -385,12 +391,8 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagimg{width:100%;height:100%;object-fit:contain;display:block;
   filter:drop-shadow(0 1px 2px rgba(20,26,28,.3));
   -webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#flagcard.back{transition:transform .2s ease-out}
-#flagcard.fly{transition:transform .2s ease-in, opacity .2s ease-in}
-@keyframes cardFromR{from{transform:translateX(60px);opacity:0}to{transform:none;opacity:1}}
-@keyframes cardFromL{from{transform:translateX(-60px);opacity:0}to{transform:none;opacity:1}}
-#flagcard.in-r{animation:cardFromR .22s ease-out}
-#flagcard.in-l{animation:cardFromL .22s ease-out}
+/* a carousel, not a deck: slides only ever move straight across */
+#flagcard.slide,.flagnext.slide{transition:transform .24s cubic-bezier(.25,.8,.3,1)}
 /* inside the card: the box across its foot, the tip centred above it */
 #mapwrap.flags #ask{left:16px!important;right:16px!important;width:auto!important;max-width:none!important;
   top:auto!important;bottom:16px!important;transform:none!important;box-shadow:none}
@@ -912,7 +914,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v195</span>
+      <span id="build" class="caps">build 20 dec · v196</span>
     </div>
   </div>
 </div>
@@ -4729,39 +4731,73 @@ function hold(fn, ms){ clearTimeout(holdTimer); holdTimer = setTimeout(fn, ms); 
 function cancelHold(){ clearTimeout(holdTimer); holdTimer = 0; }
 
 let flagReq = 0;      // only the latest flag asked for may land on the card
-let enterDir = 0;     // the side the next card comes in from: 1 the right, -1 the left
 function showFlag(t){
   const img = $('#flagimg'), card = $('#flagcard');
   const my = ++flagReq;
   const src = 'flags/' + t.iso + '.svg';
   const alt = S.ans[t.code] ? ('Flag of ' + t.name) : 'Flag to name';
-  const dir = enterDir; enterDir = 0;
   const put = ()=>{
     if(my !== flagReq) return;
     img.src = src; img.alt = alt;
-    card.classList.remove('fly', 'back', 'in-r', 'in-l');
-    card.style.transform = ''; card.style.opacity = '';
-    if(dir && !calm){ void card.offsetWidth; card.classList.add(dir > 0 ? 'in-r' : 'in-l'); }
+    settleCard();
   };
   if(img.getAttribute('src') === src){ img.alt = alt; put(); return; }
-  /* decoded first, so the card does not arrive empty and fill in after */
+  /* decoded first, so the slide does not arrive empty and fill in after */
   const pre = new Image(); pre.src = src;
   (pre.decode ? pre.decode() : Promise.resolve()).then(put, put);
 }
-/* Throw the card off the side - dir 1 to the left, for the next flag; -1 to the
-   right, for the one before - then do what was asked, and the new card comes
-   in from the other side. */
-let flying = false;
-function flyCard(dir, then){
+/* The carousel. The card is the slide in view; beside it, while it is dragged
+   or slid along, is a stand-in for the next one. Sliding moves both one place
+   along, then the card - with the new flag on it - takes the stand-in's place. */
+const SLIDE_GAP = 20;
+let flying = false, nextSlide = null;
+function slideSpan(){ return $('#flagcard').offsetWidth + SLIDE_GAP; }
+/* side 1: the stand-in waits on the right, for the next flag; -1 on the left */
+function standIn(side){
+  if(nextSlide && nextSlide.side !== side){ nextSlide.remove(); nextSlide = null; }
+  if(!nextSlide){
+    nextSlide = document.createElement('div');
+    nextSlide.className = 'flagnext';
+    nextSlide.innerHTML = '<div class="fakebox">Name it\u2026</div>';
+    nextSlide.side = side;
+    nextSlide.style.setProperty('--fakeh', (ask.offsetHeight || 45) + 'px');
+    $('#flagwrap').appendChild(nextSlide);
+  }
+  return nextSlide;
+}
+function dropStandIn(){ if(nextSlide){ nextSlide.remove(); nextSlide = null; } }
+/* the card back in view, at rest - with whatever flag is now on it */
+function settleCard(){
   const card = $('#flagcard');
+  card.classList.remove('slide');
+  card.style.transform = ''; card.style.opacity = '';
+  dropStandIn();
+}
+/* Slide along: dir 1 moves everything left, to the next flag; -1 right, to the
+   one before. Then do what was asked - the new flag lands on the card, which
+   is back in view where the stand-in stopped. */
+function slideCard(dir, then){
   if(flying) return;
   if(calm){ then(); return; }
   flying = true;
-  card.classList.remove('back', 'in-r', 'in-l');
-  card.classList.add('fly');
-  card.style.transform = `translateX(${-dir * 120}%) rotate(${-dir * 10}deg)`;
-  card.style.opacity = '0';
-  setTimeout(()=>{ flying = false; enterDir = dir; then(); }, 190);
+  const card = $('#flagcard'), next = standIn(dir), span = slideSpan();
+  if(!next.style.transform) next.style.transform = `translateX(${dir * span}px)`;
+  void next.offsetWidth;
+  card.classList.add('slide'); next.classList.add('slide');
+  card.style.transform = `translateX(${-dir * span}px)`;
+  next.style.transform = 'translateX(0)';
+  setTimeout(()=>{
+    flying = false;
+    card.classList.remove('slide');
+    /* the stand-in is in view until the flag lands; the card is see-through
+       rather than hidden, which would take focus off the box and the keyboard
+       down with it */
+    card.style.opacity = '0';
+    card.style.transform = '';
+    then();
+    /* in case what was asked did not bring a flag - the end of the game */
+    setTimeout(()=>{ if(card.style.opacity === '0') settleCard(); }, 700);
+  }, 250);
 }
 function select(code){
   cancelHold(); clearWaiting();
@@ -5578,17 +5614,18 @@ $('#restart2').onclick = ()=>{
 };
 $('#skip').onclick = ()=>{
   if($('#skip').classList.contains('result')) return openSheet();
-  if(S.mode === 'flags' && S.sel) return flyCard(1, advance);
+  if(S.mode === 'flags' && S.sel) return slideCard(1, advance);
   advance();
 };
 /* Over the keyboard in the flags game, pressing Next must not take focus off the
    input: the keyboard would start to go down mid-tap, taking the button with it,
    and come straight back up for the next flag. */
-$('#prev').onclick = ()=>{ if(flagBack.length) flyCard(-1, previous); };
-/* Swipe the card: left for the next flag, right for the one before - the same
-   as the two buttons. The card follows the finger while it is down, and springs
-   back if the move was too short, too slow or more up and down than across, or
-   if there is nothing before it to go back to. */
+$('#prev').onclick = ()=>{ if(flagBack.length) slideCard(-1, previous); };
+/* Swipe the card along: left for the next flag, right for the one before - the
+   same as the two buttons. The card and the slide beside it follow the finger,
+   straight across, and go back if the move was too short, too slow or more up
+   and down than across. With nothing before, a pull to the right gives a
+   little and comes back. */
 (()=>{
   const wrapEl = $('#flagwrap'), card = $('#flagcard');
   let x0 = 0, y0 = 0, t0 = 0, id = null;
@@ -5596,26 +5633,38 @@ $('#prev').onclick = ()=>{ if(flagBack.length) flyCard(-1, previous); };
     if(S.mode !== 'flags' || id !== null || flying) return;
     id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = performance.now();
     try{ wrapEl.setPointerCapture(id); }catch(err){}
-    card.classList.remove('back', 'in-r', 'in-l');
+    card.classList.remove('slide');
   });
   wrapEl.addEventListener('pointermove', e=>{
     if(e.pointerId !== id) return;
-    const dx = e.clientX - x0, dy = e.clientY - y0;
-    if(Math.abs(dx) > Math.abs(dy)) card.style.transform = `translateX(${dx}px) rotate(${dx * 0.02}deg)`;
+    let dx = e.clientX - x0; const dy = e.clientY - y0;
+    if(Math.abs(dx) <= Math.abs(dy)) return;
+    const side = dx < 0 ? 1 : -1;
+    if(side < 0 && !flagBack.length){ dropStandIn(); dx *= 0.25; }
+    else standIn(side).style.transform = `translateX(${dx + side * slideSpan()}px)`;
+    card.style.transform = `translateX(${dx}px)`;
   });
-  const springBack = ()=>{ card.classList.add('back'); card.style.transform = ''; };
+  const goBack = ()=>{
+    card.classList.add('slide'); card.style.transform = '';
+    if(nextSlide){
+      const n = nextSlide; n.classList.add('slide');
+      n.style.transform = `translateX(${n.side * slideSpan()}px)`;
+      setTimeout(()=>{ if(nextSlide === n) dropStandIn(); }, 260);
+    }
+    setTimeout(()=>card.classList.remove('slide'), 260);
+  };
   const end = e=>{
     if(e.pointerId !== id) return;
     id = null;
     const dx = e.clientX - x0, dy = e.clientY - y0, dt = performance.now() - t0;
     const swipe = e.type === 'pointerup' && Math.abs(dx) > 48 && Math.abs(dx) > 1.5*Math.abs(dy) && dt < 800;
-    if(!swipe) return springBack();
+    if(!swipe) return goBack();
     if(dx < 0){
-      if($('#skip').classList.contains('result')){ springBack(); return openSheet(); }
-      return flyCard(1, advance);
+      if($('#skip').classList.contains('result')){ goBack(); return openSheet(); }
+      return slideCard(1, advance);
     }
-    if(!flagBack.length) return springBack();
-    flyCard(-1, previous);
+    if(!flagBack.length) return goBack();
+    slideCard(-1, previous);
   };
   wrapEl.addEventListener('pointerup', end);
   wrapEl.addEventListener('pointercancel', end);
