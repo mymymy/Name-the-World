@@ -380,8 +380,7 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 /* The slide beside it while one is being dragged or slid along: the flag that
    comes next (or came before), already loaded, over an empty box. */
 .flagnext .nextbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px)}
-.flagnext .nextbox img{width:100%;height:100%;object-fit:contain;display:block;
-  filter:drop-shadow(0 1px 2px rgba(20,26,28,.3))}
+.flagnext .nextbox img{width:100%;height:100%;object-fit:contain;display:block}
 .flagnext .fakebox{position:absolute;left:16px;right:16px;bottom:16px;height:var(--fakeh,45px);
   box-sizing:border-box;border:1px solid var(--ink);border-radius:8px;
   display:flex;align-items:center;padding:0 12px;font-size:16px;color:var(--ink-3);background:var(--panel)}
@@ -391,8 +390,12 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
    wide flags. No outline: the close shadow follows the flag's own pixels, so
    it shows where a white edge ends, and keeps Nepal's shape. */
 #flagbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px)}
+/* A 1px line round the flag, 70% black, drawn off the flag's own pixels - four
+   hard shadows a pixel out each way - so it follows Nepal's shape too, where a
+   border on the picture's box would be a rectangle round the space it sits in. */
+#flagimg,.flagnext .nextbox img{filter:drop-shadow(1px 0 0 rgba(0,0,0,.7)) drop-shadow(-1px 0 0 rgba(0,0,0,.7))
+  drop-shadow(0 1px 0 rgba(0,0,0,.7)) drop-shadow(0 -1px 0 rgba(0,0,0,.7))}
 #flagimg{width:100%;height:100%;object-fit:contain;display:block;
-  filter:drop-shadow(0 1px 2px rgba(20,26,28,.3));
   -webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 /* a carousel, not a deck: slides only ever move straight across */
 #flagcard.slide,.flagnext.slide{transition:transform .24s cubic-bezier(.25,.8,.3,1), bottom .22s ease-out}
@@ -928,7 +931,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v203</span>
+      <span id="build" class="caps">build 20 dec · v204</span>
     </div>
   </div>
 </div>
@@ -4211,27 +4214,35 @@ const flagExtra = -40;
 try{ store && store.removeItem('name-the-world/kb-extra'); }catch(e){}
 /* and once the keyboard has gone, the page back where it belongs */
 find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window.scrollTo(0, 0), 60); });
-/* Laid out the moment the box takes focus, before the keyboard is up: kbTop()
-   assumes one is coming, so the box is already above where it will be, and iOS
-   has no call to shove the page up to show it. */
-/* Chrome can put the keyboard away and leave the box focused; tapping it
-   again brings the keyboard back with no focus event, so the tap itself has
-   to make the room. */
-find.addEventListener('pointerdown', ()=>{
-  if(S.mode !== 'flags' || document.activeElement !== find) return;
+/* Making room for the keyboard, in the flags game, has to happen before iOS
+   decides where the box is - or it shoves the page up to find it - but never
+   while a finger is on the box: moved out from under the finger, the tap no
+   longer lands on it and iOS calls the keyboard back (the first tap on the box
+   never worked). And the box already has focus when a flag comes up - given
+   it by the game, which on iOS brings no keyboard - so there is no focus event
+   to go on either.
+   So the tap on the box is taken over: when the finger lifts, the room is
+   made at once, and the box is focused from inside that same tap, which iOS
+   accepts as the person asking for the keyboard. A drag that starts on the box
+   is left alone, as is a tap with the keyboard already up. */
+let boxTouch = null;
+find.addEventListener('touchstart', e=>{
+  const t = e.touches[0]; boxTouch = t ? {x: t.clientX, y: t.clientY} : null;
+}, {passive:true});
+find.addEventListener('touchend', e=>{
+  if(S.mode !== 'flags' || !boxTouch) return;
+  const t = e.changedTouches[0], start = boxTouch; boxTouch = null;
+  if(!t || Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) return;
+  if(keyboardUp()) return;
+  e.preventDefault();
+  /* focused already, by the game: focusing again does nothing, so let go first */
+  if(document.activeElement === find) find.blur();
+  find.focus({preventScroll:true});
+  /* and the room made in the same moment, before anything is drawn */
   focusAt = performance.now();
   wrap.classList.add('snap'); layoutFlags();
   requestAnimationFrame(()=>requestAnimationFrame(()=>wrap.classList.remove('snap')));
   setTimeout(layoutFlags, 1300);
-});
-find.addEventListener('focus', ()=>{
-  focusAt = performance.now();
-  if(S.mode === 'flags'){
-    /* at once, not eased: the box has to be clear before iOS looks for it */
-    wrap.classList.add('snap'); layoutFlags();
-    requestAnimationFrame(()=>requestAnimationFrame(()=>wrap.classList.remove('snap')));
-    setTimeout(layoutFlags, 1300);
-  }
 });
 /* the keyboard, arriving or leaving, can change the page's height without
    the visual viewport saying so - so the page's own resize counts too */
@@ -4257,6 +4268,11 @@ let vvReports = false, tallest = 0, focusAt = 0, settleKb = 0, settleT = 0;
 let lastKb = 0;
 try{ lastKb = +(store && store.getItem('name-the-world/kb')) || 0; }catch(e){}
 if(!lastKb && TOUCH) lastKb = Math.round(innerHeight * 0.44);
+function keyboardUp(){
+  const vv = window.visualViewport;
+  const vis = Math.min(innerHeight, vv ? vv.height : innerHeight);
+  return vvReports && Math.max(tallest, innerHeight) - vis > 100;
+}
 function flagKeyboard(r, vv){
   /* The keyboard can show up in either figure: Safari shrinks the visual
      viewport, Chrome on iOS was seen to shrink the page itself and leave the
