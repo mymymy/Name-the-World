@@ -983,7 +983,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v216</span>
+      <span id="build" class="caps">build 20 dec · v217</span>
     </div>
   </div>
 </div>
@@ -4290,31 +4290,14 @@ const flagExtra = -40;
 try{ store && store.removeItem('name-the-world/kb-extra'); }catch(e){}
 /* and once the keyboard has gone, the page back where it belongs */
 find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window.scrollTo(0, 0), 60); });
-/* Making room for the keyboard, in the flags game, has to happen before iOS
-   decides where the box is - or it shoves the page up to find it - but never
-   while a finger is on the box: moved out from under the finger, the tap no
-   longer lands on it and iOS calls the keyboard back (the first tap on the box
-   never worked). And the box already has focus when a flag comes up - given
-   it by the game, which on iOS brings no keyboard - so there is no focus event
-   to go on either.
-   So the tap on the box is taken over: when the finger lifts, the room is
-   made at once, and the box is focused from inside that same tap, which iOS
-   accepts as the person asking for the keyboard. A drag that starts on the box
-   is left alone, as is a tap with the keyboard already up. */
-let boxTouch = null;
-find.addEventListener('touchstart', e=>{
-  const t = e.touches[0]; boxTouch = t ? {x: t.clientX, y: t.clientY} : null;
-}, {passive:true});
-find.addEventListener('touchend', e=>{
-  if(S.mode !== 'flags' || !boxTouch) return;
-  const t = e.changedTouches[0], start = boxTouch; boxTouch = null;
-  if(!t || Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) return;
-  if(keyboardUp()) return;
-  e.preventDefault();
-  /* focused already, by the game: focusing again does nothing, so let go first */
-  if(document.activeElement === find) find.blur();
-  find.focus({preventScroll:true});
-  /* and the room made in the same moment, before anything is drawn */
+/* The room for the keyboard is made the moment the box takes focus - from a
+   tap, which on iOS comes once the finger has lifted, so the box is never
+   moved out from under it - and before the keyboard is up, so the box is
+   already clear of it and iOS has no cause to shove the page up to find it.
+   For that tap to bring the keyboard, the box must not have focus already:
+   see openAsk, which on a phone leaves it alone unless the keyboard is up. */
+find.addEventListener('focus', ()=>{
+  if(S.mode !== 'flags') return;
   focusAt = performance.now();
   wrap.classList.add('snap'); layoutFlags();
   requestAnimationFrame(()=>requestAnimationFrame(()=>wrap.classList.remove('snap')));
@@ -4552,7 +4535,13 @@ function openAsk(t){
   renderSuggestions();
   renderAskFoot();
   placeFloaters();
-  find.focus({preventScroll:true});
+  /* On a phone, focusing the box from here brings no keyboard - iOS raises
+     one only for a tap - but leaves the box focused, so the tap that should
+     raise it lands on a focused box, and every way of making room for the
+     keyboard around that went wrong. So on a touch screen the box is only
+     given focus here when the keyboard is already up, to keep it up; else it
+     waits for the tap. */
+  if(!TOUCH || keyboardUp() || document.activeElement === find) find.focus({preventScroll:true});
   /* Framed after the focus, not before it. Until the input has focus there is
      no keyboard to allow for, so framing first put the place in the middle of
      the whole screen and left nowhere underneath it for the box to go. */
@@ -4912,8 +4901,8 @@ function cancelHold(){ clearTimeout(holdTimer); holdTimer = 0; }
 
 /* a flag picture sized to the largest it can be inside its box, keeping its
    proportions */
-function fitFlag(img, box){
-  const w = img.naturalWidth, h = img.naturalHeight;
+function fitFlag(img, box){ fitTo(img, box, img.naturalWidth, img.naturalHeight); }
+function fitTo(img, box, w, h){
   if(!w || !h || !box) return;
   const k = Math.min(box.clientWidth / w, box.clientHeight / h);
   if(!(k > 0)) return;
@@ -4931,6 +4920,12 @@ function showFlag(t){
   const alt = S.ans[t.code] ? ('Flag of ' + t.name) : 'Flag to name';
   const put = ()=>{
     if(my !== flagReq) return;
+    /* sized for the new flag before it goes on, from the copy loaded ahead -
+       left with the last flag's size, it showed at that size and shape for a
+       moment until its own picture had loaded */
+    const pre = flagReady.get(t.code);
+    if(pre && pre.naturalWidth) fitTo(img, $('#flagbox'), pre.naturalWidth, pre.naturalHeight);
+    else { img.style.width = ''; img.style.height = ''; }
     img.src = src; img.alt = alt;
     if(img.complete) fitFlag(img, $('#flagbox'));
     settleCard();
