@@ -386,8 +386,11 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   top:auto!important;bottom:var(--askb,74px)!important;transform:none!important}
 #mapwrap.flags #tip{left:50%!important;top:auto!important;bottom:var(--tipb,20px)!important;
   transform:translate(-50%,0)!important}
-/* keyboard up: Next right-aligned just under the box (see layoutFlags) */
-#mapwrap.flags.kb #tools{left:auto;right:var(--edge);bottom:var(--toolsb)}
+/* Previous on the left, Next on the right - across the foot of the screen, or
+   just under the box while the keyboard is up (see layoutFlags) */
+#mapwrap.flags #tools{right:10px;max-width:none}
+#mapwrap.flags #skip{margin-left:auto}
+#mapwrap.flags.kb #tools{left:var(--edge);right:var(--edge);bottom:var(--toolsb)}
 /* both carry a pointer aimed at a place on the map; here there is no place */
 #mapwrap.flags #ask:before,#mapwrap.flags #tip:before{display:none}
 #mapwrap.counties #counties,#mapwrap.states #states,#mapwrap.boroughs #boroughs{display:inline}
@@ -856,6 +859,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
       </div>
 
       <div id="tools">
+        <button id="prev" class="caps" hidden>Previous</button>
         <button id="skip" class="caps">Next</button>
       </div>
       <div id="zoom">
@@ -900,7 +904,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 19 dec · v188</span>
+      <span id="build" class="caps">build 20 dec · v189</span>
     </div>
   </div>
 </div>
@@ -4173,7 +4177,14 @@ function layoutFlags(){
   if(S.mode !== 'flags') return off();
   const r = wrap.getBoundingClientRect();
   const hidden = Math.max(0, r.bottom - kbTop());
-  if(hidden <= 60) return off();
+  if(hidden <= 60){
+    /* no keyboard: the buttons run along the foot, so the tip goes above them -
+       or above the box, when that is up - rather than in their row */
+    off();
+    const up = ask.classList.contains('on');
+    wrap.style.setProperty('--tipb', (up ? 74 + ask.offsetHeight + 8 : 58) + 'px');
+    return;
+  }
   const toolsB = hidden + 10;
   const askB = toolsB + ($('#tools').offsetHeight || 36) + 8;
   const askH = ask.classList.contains('on') ? ask.offsetHeight : 0;
@@ -4695,6 +4706,7 @@ function showFlag(t){
 function select(code){
   cancelHold(); clearWaiting();
   S.sel = code;
+  syncPrev();
   const t = BY_CODE[code];
   if(t.isFlag) showFlag(t);
   const a = S.ans[code];
@@ -4799,12 +4811,33 @@ function clearWaiting(){
   b.classList.remove('waiting'); b.textContent = 'Next';
 }
 
+/* The flags come in no order, so there is no going back by looking: Previous
+   steps back through the flags seen, and Next retraces them before dealing a
+   new one - back and forward, as in a browser. Forgotten when the game starts
+   over or changes. */
+let flagBack = [], flagFwd = [];
+function syncPrev(){ $('#prev').hidden = !(S.mode === 'flags' && flagBack.length); }
+function forgetFlags(){ flagBack = []; flagFwd = []; syncPrev(); }
+function previous(){
+  if(!flagBack.length) return;
+  if(S.sel) flagFwd.push(S.sel);
+  select(flagBack.pop());
+}
+
 function advance(){
   const rest = unnamed();
   if(!rest.length){
     S.sel = null; closeAsk(); render();
     openSheet();
     return;
+  }
+  if(S.mode === 'flags'){
+    if(!S.sel) forgetFlags();
+    else {
+      flagBack.push(S.sel);
+      if(flagBack.length > 300) flagBack.shift();
+      if(flagFwd.length){ select(flagFwd.pop()); return; }
+    }
   }
   const from = S.sel ? BY_CODE[S.sel] : null;
   let pick = rest[0];
@@ -5251,6 +5284,7 @@ $('#retry').onclick = ()=>{
 /* ============ controls ============ */
 function switchView(){
   S.sel = null; S.cursor = 0;
+  forgetFlags();
   closeAsk(); hideTip();
   $('#sheet').classList.remove('on');
   render(); fitCurrent();
@@ -5486,7 +5520,8 @@ $('#skip').onclick = ()=> $('#skip').classList.contains('result') ? openSheet() 
 /* Over the keyboard in the flags game, pressing Next must not take focus off the
    input: the keyboard would start to go down mid-tap, taking the button with it,
    and come straight back up for the next flag. */
-$('#skip').addEventListener('mousedown', e=>{
+$('#prev').onclick = previous;
+for(const id of ['#skip', '#prev']) $(id).addEventListener('mousedown', e=>{
   if(S.mode === 'flags' && document.activeElement === find) e.preventDefault();
 });
 
