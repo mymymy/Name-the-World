@@ -988,7 +988,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v219</span>
+      <span id="build" class="caps">build 20 dec · v220</span>
     </div>
   </div>
 </div>
@@ -4297,23 +4297,11 @@ function inView(t, r){
 const flagExtra = -20;
 try{ store && store.removeItem('name-the-world/kb-extra'); }catch(e){}
 /* and once the keyboard has gone, the page back where it belongs */
-find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window.scrollTo(0, 0), 60); });
-/* The room for the keyboard is made the moment the box takes focus - from a
-   tap, which on iOS comes once the finger has lifted, so the box is never
-   moved out from under it - and before the keyboard is up, so the box is
-   already clear of it and iOS has no cause to shove the page up to find it.
-   For that tap to bring the keyboard, the box must not have focus already:
-   see openAsk, which on a phone leaves it alone unless the keyboard is up. */
-find.addEventListener('focus', ()=>{
-  if(S.mode !== 'flags') return;
-  focusAt = performance.now();
-  wrap.classList.add('snap'); layoutFlags();
-  requestAnimationFrame(()=>requestAnimationFrame(()=>wrap.classList.remove('snap')));
-  setTimeout(layoutFlags, 1300);
-});
+find.addEventListener('focus', ()=>{ if(S.mode === 'flags') layoutFlags(); });
 /* the keyboard, arriving or leaving, can change the page's height without
    the visual viewport saying so - so the page's own resize counts too */
 window.addEventListener('resize', ()=>{ if(S.mode === 'flags') layoutFlags(); });
+if(window.visualViewport) window.visualViewport.addEventListener('scroll', ()=>{ if(S.mode === 'flags') layoutFlags(); });
 
 /* the flag is as wide as the box under it - or, on a big screen where the box is
    small, as wide as it used to be */
@@ -4340,39 +4328,36 @@ function keyboardUp(){
   const vis = Math.min(innerHeight, vv ? vv.height : innerHeight);
   return vvReports && Math.max(tallest, innerHeight) - vis > 100;
 }
+/* In the flags game the whole page is fitted to the visual viewport - the
+   part of the screen that can actually be seen - and follows it wherever it
+   goes. Chrome on iPhone, when the keyboard comes up, shrinks the page by the
+   height of its own toolbar and scrolls it up by as much (seen on a phone: the
+   page 682 tall, then 608 and scrolled by 74, with 420 of it visible from 74
+   down), and does so however the page is built - pinned, unscrollable, the box
+   already clear of the keyboard. Predicting that, and making room ahead of it,
+   was wrong in a different way each time. Fitted to what can be seen, the
+   header and the card are simply in view, wherever that is. */
+function fitBody(){
+  const vv = window.visualViewport, b = document.body.style;
+  if(!vv || S.mode !== 'flags'){ b.top = ''; b.height = ''; b.bottom = ''; return; }
+  b.top = vv.offsetTop + 'px';
+  b.height = vv.height + 'px';
+  b.bottom = 'auto';
+}
 function flagKeyboard(r, vv){
-  /* The keyboard can show up in either figure: Safari shrinks the visual
-     viewport, Chrome on iOS was seen to shrink the page itself and leave the
-     card where it was, so the page was shoved up under it. Whichever is the
-     smaller is what can be seen. */
-  const vis = Math.min(innerHeight, vv ? vv.height : innerHeight);
   tallest = Math.max(tallest, innerHeight, vv ? vv.height : 0);
-  const kb = tallest - vis;
-  if(kb > 100){
-    vvReports = true;
-    /* remembered once it has stopped moving, not on the way up */
-    settleKb = kb; clearTimeout(settleT);
-    settleT = setTimeout(()=>{ lastKb = settleKb;
-      try{ store && store.setItem('name-the-world/kb', String(lastKb)); }catch(e){}
-      /* the keyboard is up and has stopped moving, and the card is already
-         sized for it: if iOS shoved the page up on the way, put it back - one
-         move, with nothing else moving at the same time */
-      const v = window.visualViewport;
-      if(S.mode === 'flags' && (scrollY > 0 || (v && v.offsetTop > 0))) window.scrollTo(0, 0);
-    }, 400);
+  const kb = vv ? tallest - vv.height : 0;
+  if(kb > 100){ vvReports = true; lastKb = kb; }
+  let toolsB;
+  /* the page already stops at the keyboard: all that is left is the browser's
+     own strip, which sits a little way over the top of it */
+  if(vv && vvReports) toolsB = kb > 100 ? 10 + 24 : 10;
+  else {
+    const hidden = Math.max(0, r.bottom - (kbTop() - (vv ? vv.offsetTop : 0)));
+    toolsB = hidden > 60 ? Math.max(10, hidden + flagExtra + 10) : 10;
   }
-  /* Just focused: the room is made at once for the keyboard as last seen,
-     before it is up, so the box is already clear of it when it lands and iOS
-     has no cause to shove the page up to find it - and while it slides in, the
-     card holds that size rather than creeping after it a step at a time. */
-  const arriving = document.activeElement === find && performance.now() - focusAt < 1200 && lastKb;
-  let hidden;
-  if(arriving) hidden = Math.max(0, r.bottom - (tallest - Math.max(kb, lastKb) - 64));
-  else if(vvReports) hidden = kb > 100 ? Math.max(0, r.bottom - (vis - 64)) : 0;
-  else hidden = Math.max(0, r.bottom - (kbTop() - (vv ? vv.offsetTop : 0)));
-  const toolsB = hidden > 60 ? Math.max(10, hidden + flagExtra + 10) : 10;
   if(KBDEBUG) KBDEBUG.textContent = `inner ${innerHeight} vv ${vv ? Math.round(vv.height) + '@' + Math.round(vv.offsetTop) : '-'} ` +
-    `scrollY ${Math.round(scrollY)} tallest ${tallest} kb ${Math.round(kb)} last ${Math.round(lastKb)} ` +
+    `scrollY ${Math.round(scrollY)} tallest ${tallest} kb ${Math.round(kb)} ` +
     `wrap ${Math.round(r.top)}-${Math.round(r.bottom)} toolsB ${Math.round(toolsB)} reports ${vvReports}`;
   return toolsB;
 }
@@ -4383,6 +4368,7 @@ const KBDEBUG = /[?&]kbdebug\b/.test(location.search) ? (()=>{
   document.body.appendChild(d); return d; })() : null;
 function layoutFlags(){
   const VARS = ['--cardl','--cardb','--toolsb','--tipb','--boxb'];
+  fitBody();
   if(S.mode !== 'flags'){ VARS.forEach(v=>wrap.style.removeProperty(v)); return; }
   const r = wrap.getBoundingClientRect();
   /* Measured from the top of what is showing, not of the page: when iOS has
