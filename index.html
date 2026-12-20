@@ -399,6 +399,14 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 /* and the card grows and shrinks with the keyboard rather than jumping */
 #flagcard,.flagnext{transition:bottom .22s ease-out}
 #mapwrap.flags #tools{transition:bottom .22s ease-out}
+#mapwrap.snap #flagcard,#mapwrap.snap .flagnext,#mapwrap.snap #tools{transition:none}
+/* the box white, like the card it sits on */
+#mapwrap.flags #ask{background:#fff}
+.flagnext .fakebox{background:#fff!important}
+/* Previous and Next as words rather than buttons; Next turns green when it is
+   the thing to press */
+#mapwrap.flags #tools button{background:none;border:0;box-shadow:none;padding:10px 6px;color:var(--ink-2)}
+#mapwrap.flags #tools button.waiting{background:none;color:var(--ok);font-weight:700}
 /* inside the card: the box across its foot, the tip centred above it */
 #mapwrap.flags #ask{left:16px!important;right:16px!important;width:auto!important;max-width:none!important;
   top:auto!important;bottom:16px!important;transform:none!important;box-shadow:none}
@@ -920,7 +928,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v201</span>
+      <span id="build" class="caps">build 20 dec · v202</span>
     </div>
   </div>
 </div>
@@ -4208,16 +4216,17 @@ find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window
    has no call to shove the page up to show it. */
 find.addEventListener('focus', ()=>{
   focusAt = performance.now();
-  if(S.mode === 'flags'){ layoutFlags(); setTimeout(layoutFlags, 1300); }
+  if(S.mode === 'flags'){
+    /* at once, not eased: the box has to be clear before iOS looks for it */
+    wrap.classList.add('snap'); layoutFlags();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>wrap.classList.remove('snap')));
+    setTimeout(layoutFlags, 1300);
+  }
 });
 /* the keyboard, arriving or leaving, can change the page's height without
    the visual viewport saying so - so the page's own resize counts too */
 window.addEventListener('resize', ()=>{ if(S.mode === 'flags') layoutFlags(); });
-/* and if iOS has shoved the page up anyway, once the card has made room, put
-   it back */
-if(window.visualViewport) window.visualViewport.addEventListener('resize', ()=>setTimeout(()=>{
-  if(S.mode === 'flags' && (scrollY > 0 || visualViewport.offsetTop > 0)) window.scrollTo(0, 0);
-}, 300));
+
 /* the flag is as wide as the box under it - or, on a big screen where the box is
    small, as wide as it used to be */
 /* The card's place: 10px in from the sides on a phone, no wider than 520px on a
@@ -4231,7 +4240,13 @@ if(window.visualViewport) window.visualViewport.addEventListener('resize', ()=>s
    card sat half way up the screen with nothing below it. So once the visual
    viewport has once been seen to shrink for a keyboard, it is believed: the
    keyboard is up when it says so, and not otherwise. */
-let vvReports = false, tallest = 0, lastKb = 0, focusAt = 0;
+let vvReports = false, tallest = 0, focusAt = 0, settleKb = 0, settleT = 0;
+/* The keyboard's height, as last seen settled - kept between visits. Before
+   one has ever been seen, a guess from the screen: on a phone the keyboard and
+   the browser's bar over it take a little under half. */
+let lastKb = 0;
+try{ lastKb = +(store && store.getItem('name-the-world/kb')) || 0; }catch(e){}
+if(!lastKb && TOUCH) lastKb = Math.round(innerHeight * 0.44);
 function flagKeyboard(r, vv){
   /* The keyboard can show up in either figure: Safari shrinks the visual
      viewport, Chrome on iOS was seen to shrink the page itself and leave the
@@ -4240,17 +4255,21 @@ function flagKeyboard(r, vv){
   const vis = Math.min(innerHeight, vv ? vv.height : innerHeight);
   tallest = Math.max(tallest, innerHeight, vv ? vv.height : 0);
   const kb = tallest - vis;
-  if(kb > 100){ vvReports = true; lastKb = kb; }
-  let hidden;
-  if(vvReports){
-    if(kb > 100) hidden = Math.max(0, r.bottom - (vis - 64));
-    /* Just focused, keyboard still on its way: make room for the one seen
-       last time now, so the box is already clear of it when it lands and iOS
-       has no cause to shove the page up to find it. */
-    else if(document.activeElement === find && performance.now() - focusAt < 1200 && lastKb)
-      hidden = Math.max(0, r.bottom - (tallest - lastKb - 64));
-    else hidden = 0;
+  if(kb > 100){
+    vvReports = true;
+    /* remembered once it has stopped moving, not on the way up */
+    settleKb = kb; clearTimeout(settleT);
+    settleT = setTimeout(()=>{ lastKb = settleKb;
+      try{ store && store.setItem('name-the-world/kb', String(lastKb)); }catch(e){} }, 400);
   }
+  /* Just focused: the room is made at once for the keyboard as last seen,
+     before it is up, so the box is already clear of it when it lands and iOS
+     has no cause to shove the page up to find it - and while it slides in, the
+     card holds that size rather than creeping after it a step at a time. */
+  const arriving = document.activeElement === find && performance.now() - focusAt < 1200 && lastKb;
+  let hidden;
+  if(arriving) hidden = Math.max(0, r.bottom - (tallest - Math.max(kb, lastKb) - 64));
+  else if(vvReports) hidden = kb > 100 ? Math.max(0, r.bottom - (vis - 64)) : 0;
   else hidden = Math.max(0, r.bottom - (kbTop() - (vv ? vv.offsetTop : 0)));
   const toolsB = hidden > 60 ? Math.max(10, hidden + flagExtra + 10) : 10;
   if(KBDEBUG) KBDEBUG.textContent = `inner ${innerHeight} vv ${vv ? Math.round(vv.height) + '@' + Math.round(vv.offsetTop) : '-'} ` +
