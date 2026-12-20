@@ -379,17 +379,19 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   box-shadow:0 10px 28px rgba(20,26,28,.22);will-change:transform}
 /* The slide beside it while one is being dragged or slid along: the flag that
    comes next (or came before), already loaded, over an empty box. */
-.flagnext .nextbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px)}
-.flagnext .nextbox img{width:100%;height:100%;object-fit:contain;display:block}
+.flagnext .nextbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px);
+  display:flex;align-items:center;justify-content:center}
+.flagnext .nextbox img{max-width:100%;max-height:100%;object-fit:contain;display:block;border-radius:2px}
 .flagnext .fakebox{position:absolute;left:16px;right:16px;bottom:16px;height:var(--fakeh,45px);
   box-sizing:border-box;border:1px solid var(--ink);border-radius:8px;
   display:flex;align-items:center;padding:0 12px;font-size:16px;color:var(--ink-3);background:var(--panel)}
-/* The flag fills its share of the card and is fitted inside it by its own
-   shape - object-fit, not a box that shrinks to the picture, which WebKit
-   sized from the widest the picture could be and left a gap at the side of
-   wide flags. No outline: the close shadow follows the flag's own pixels, so
-   it shows where a white edge ends, and keeps Nepal's shape. */
-#flagbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px)}
+/* The flag fills its share of the card, sized to it exactly by fitFlag() -
+   in pixels, worked out from the picture's own proportions, because a box
+   left to shrink to the picture was sized by WebKit from the widest the
+   picture could be, and left a gap at the side of wide flags. Sized exactly,
+   its corners can be rounded, and the outline rounds with them. */
+#flagbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px);
+  display:flex;align-items:center;justify-content:center}
 /* A 1px line round the flag, 70% black, drawn off the flag's own pixels - four
    hard shadows a pixel out each way - so it follows Nepal's shape too, where a
    border on the picture's box would be a rectangle round the space it sits in.
@@ -397,7 +399,7 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagimg,.flagnext .nextbox img{filter:drop-shadow(1px 0 0 rgba(0,0,0,.7)) drop-shadow(-1px 0 0 rgba(0,0,0,.7))
   drop-shadow(0 1px 0 rgba(0,0,0,.7)) drop-shadow(0 -1px 0 rgba(0,0,0,.7))
   drop-shadow(0 1px 3px rgba(20,26,28,.3))}
-#flagimg{width:100%;height:100%;object-fit:contain;display:block;
+#flagimg{max-width:100%;max-height:100%;object-fit:contain;display:block;border-radius:2px;
   -webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 /* a carousel, not a deck: slides only ever move straight across */
 #flagcard.slide,.flagnext.slide{transition:transform .24s cubic-bezier(.25,.8,.3,1), bottom .22s ease-out}
@@ -973,7 +975,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v213</span>
+      <span id="build" class="caps">build 20 dec · v214</span>
     </div>
   </div>
 </div>
@@ -4900,6 +4902,19 @@ let holdTimer = 0;
 function hold(fn, ms){ clearTimeout(holdTimer); holdTimer = setTimeout(fn, ms); }
 function cancelHold(){ clearTimeout(holdTimer); holdTimer = 0; }
 
+/* a flag picture sized to the largest it can be inside its box, keeping its
+   proportions */
+function fitFlag(img, box){
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if(!w || !h || !box) return;
+  const k = Math.min(box.clientWidth / w, box.clientHeight / h);
+  if(!(k > 0)) return;
+  img.style.width = Math.floor(w * k) + 'px';
+  img.style.height = Math.floor(h * k) + 'px';
+}
+$('#flagimg').addEventListener('load', ()=>fitFlag($('#flagimg'), $('#flagbox')));
+/* and again whenever its room changes - the card follows the keyboard */
+if(window.ResizeObserver) new ResizeObserver(()=>fitFlag($('#flagimg'), $('#flagbox'))).observe($('#flagbox'));
 let flagReq = 0;      // only the latest flag asked for may land on the card
 function showFlag(t){
   const img = $('#flagimg'), card = $('#flagcard');
@@ -4909,6 +4924,7 @@ function showFlag(t){
   const put = ()=>{
     if(my !== flagReq) return;
     img.src = src; img.alt = alt;
+    if(img.complete) fitFlag(img, $('#flagbox'));
     settleCard();
   };
   if(img.getAttribute('src') === src){ img.alt = alt; put(); return; }
@@ -4935,7 +4951,11 @@ function standIn(side){
     nextSlide.side = side;
     const code = side > 0 ? nextFlag() : prevFlag();
     const im = nextSlide.querySelector('img');
-    if(code) im.src = flagSrc(code); else im.remove();
+    if(code){
+      im.addEventListener('load', ()=>fitFlag(im, im.parentNode));
+      im.src = flagSrc(code);
+      if(im.complete) requestAnimationFrame(()=>fitFlag(im, im.parentNode));
+    } else im.remove();
     nextSlide.style.setProperty('--fakeh', (ask.offsetHeight || 45) + 'px');
     $('#flagwrap').appendChild(nextSlide);
   }
