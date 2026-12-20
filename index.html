@@ -365,7 +365,7 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
      map here to drag, but there is nothing to be gained by letting a finger
      drag the page about either */
   position:absolute;inset:0;z-index:4;display:none;touch-action:none;
-  flex-direction:column;align-items:center;justify-content:center;padding:20px;
+  flex-direction:column;align-items:center;justify-content:center;padding:12px 10px;
 }
 
 #mapwrap.flags #map,#mapwrap.flags #zoom{display:none}
@@ -374,7 +374,9 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
    flag shrinks to the room it is given rather than going under the keys. */
 #mapwrap.flags #flagwrap{display:flex;bottom:var(--flagb,0px)}
 #flagimg{
-  max-width:min(80vw,430px);max-height:min(42vh,100%);width:auto;height:auto;min-height:0;
+  /* as wide as the box below it, or wider on a big screen; as tall as the room
+     left above the box allows (see layoutFlags) */
+  max-width:var(--fw,min(80vw,430px));max-height:var(--fh,min(42vh,100%));width:auto;height:auto;min-height:0;
   /* No outline: the flag stands on the paper by its shadow alone, which follows
      its own edge - so Nepal, the one that is not a rectangle, keeps its shape. */
   filter:drop-shadow(0 8px 10px rgba(20,26,28,.26));
@@ -912,7 +914,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v192</span>
+      <span id="build" class="caps">build 20 dec · v193</span>
     </div>
   </div>
 </div>
@@ -4179,39 +4181,56 @@ function inView(t, r){
    does not jump about each time one comes and goes. */
 /* Next goes up with them, right-aligned just under the box - it was left at the
    foot of the screen, under the keys. */
-const FLAG_VARS = ['--flagb','--askb','--tipb','--toolsb','--edge'];
+const FLAG_VARS = ['--flagb','--askb','--tipb','--toolsb','--edge','--fw','--fh'];
 /* What the browser stacks over the page above the keyboard - Chrome's and
-   Safari's address strip, the autofill buttons - is taller than ACCESSORY allows
-   for in some layouts, and no viewport API reports it. Measured off a phone in
-   Chrome, where it stood 44px taller, so the flags game keeps that much more,
-   with a little to spare.
-   It was learnt instead, from how far iOS shoved the page up when the box took
-   focus - but iOS shoves it whether or not the box is covered, so the figure
-   grew with every flag until there was no room left for the flag at all. */
-const flagExtra = 52;
+   Safari's address strip, the autofill buttons - is covered by ACCESSORY in the
+   other games. In this one every pixel is flag, and on a phone the visual
+   viewport was seen to end within 15px of the top of that strip, so most of
+   ACCESSORY is given back: 24px is kept over the reported keyboard, not 64.
+   (A learnt figure was tried, from how far iOS shoved the page up - but it
+   shoves it whether or not the box is covered, and the figure grew with every
+   flag until the flag had no room. A fixed 52px more was then far too much.) */
+const flagExtra = -40;
 try{ store && store.removeItem('name-the-world/kb-extra'); }catch(e){}
 /* and once the keyboard has gone, the page back where it belongs */
 find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window.scrollTo(0, 0), 60); });
+/* Laid out the moment the box takes focus, before the keyboard is up: kbTop()
+   assumes one is coming, so the box is already above where it will be, and iOS
+   has no call to shove the page up to show it. */
+find.addEventListener('focus', ()=>{ if(S.mode === 'flags') layoutFlags(); });
+/* the flag is as wide as the box under it - or, on a big screen where the box is
+   small, as wide as it used to be */
+function flagW(r){
+  const askW = ask.offsetWidth || Math.min(r.width > 600 ? 258 : 330, r.width - 20);
+  return Math.round(Math.max(askW, Math.min(430, r.width * 0.8)));
+}
 function layoutFlags(){
   const off = ()=>{ FLAG_VARS.forEach(v=>wrap.style.removeProperty(v)); wrap.classList.remove('kb'); };
   if(S.mode !== 'flags') return off();
   const r = wrap.getBoundingClientRect();
-  const hidden = Math.max(0, r.bottom - kbTop());
+  /* Measured from the top of what is showing, not of the page: when iOS has
+     shoved the page up, offsetTop is how far, and counting it put Next that far
+     down, under the strip. Wrong the other way, this only leaves a gap. */
+  const vv = window.visualViewport;
+  const hidden = Math.max(0, r.bottom - (kbTop() - (vv ? vv.offsetTop : 0)));
   if(hidden <= 60){
     /* no keyboard: the buttons run along the foot, so the tip goes above them -
        or above the box, when that is up - rather than in their row */
     off();
     const up = ask.classList.contains('on');
+    wrap.style.setProperty('--fw', flagW(r) + 'px');
     wrap.style.setProperty('--tipb', (up ? 74 + ask.offsetHeight + 8 : 58) + 'px');
     return;
   }
-  const toolsB = hidden + flagExtra + 10;
+  const toolsB = Math.max(10, hidden + flagExtra + 10);
   const askB = toolsB + ($('#tools').offsetHeight || 36) + 8;
   const askH = ask.classList.contains('on') ? ask.offsetHeight : 0;
   const askW = ask.offsetWidth || Math.min(330, r.width - 20);
   const tipB = askH ? askB + askH + 8 : askB;
   const tipH = Math.max(34, tip.classList.contains('on') ? tip.offsetHeight : 0);
   wrap.classList.add('kb');
+  wrap.style.setProperty('--fw', flagW(r) + 'px');
+  wrap.style.setProperty('--fh', '100%');
   wrap.style.setProperty('--toolsb', toolsB + 'px');
   wrap.style.setProperty('--askb', askB + 'px');
   wrap.style.setProperty('--tipb', tipB + 'px');
