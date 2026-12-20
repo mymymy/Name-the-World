@@ -904,7 +904,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v189</span>
+      <span id="build" class="caps">build 20 dec · v190</span>
     </div>
   </div>
 </div>
@@ -4172,6 +4172,29 @@ function inView(t, r){
 /* Next goes up with them, right-aligned just under the box - it was left at the
    foot of the screen, under the keys. */
 const FLAG_VARS = ['--flagb','--askb','--tipb','--toolsb','--edge'];
+/* What Safari stacks over the page above the keyboard - the address strip, the
+   autofill buttons - is not the same height from one layout to the next, and no
+   viewport API reports it, so ACCESSORY is a guess that is sometimes short. When
+   it is, iOS shoves the whole page up to bring the box into view, which hides
+   the header and leaves Next under the strip. That shove is the measurement:
+   it is added to the room kept below, the stack re-laid, and the figure kept
+   for next time. Learnt at most once each time the box takes focus. */
+let flagExtra = 32, panLearnt = false;
+try{ const v = +(store && store.getItem('name-the-world/kb-extra')); if(v > 0) flagExtra = v; }catch(e){}
+function learnPan(){
+  if(S.mode !== 'flags' || document.activeElement !== find || panLearnt) return;
+  const vv = window.visualViewport;
+  const pan = (vv ? vv.offsetTop : 0) + (window.scrollY || 0);
+  if(pan < 4) return;
+  panLearnt = true;
+  flagExtra = Math.min(200, flagExtra + Math.round(pan) + 8);
+  try{ store && store.setItem('name-the-world/kb-extra', String(flagExtra)); }catch(e){}
+  window.scrollTo(0, 0);
+  layoutFlags();
+}
+find.addEventListener('focus', ()=>{ panLearnt = false; });
+/* and once the keyboard has gone, the page back where it belongs */
+find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window.scrollTo(0, 0), 60); });
 function layoutFlags(){
   const off = ()=>{ FLAG_VARS.forEach(v=>wrap.style.removeProperty(v)); wrap.classList.remove('kb'); };
   if(S.mode !== 'flags') return off();
@@ -4185,7 +4208,7 @@ function layoutFlags(){
     wrap.style.setProperty('--tipb', (up ? 74 + ask.offsetHeight + 8 : 58) + 'px');
     return;
   }
-  const toolsB = hidden + 10;
+  const toolsB = hidden + flagExtra + 10;
   const askB = toolsB + ($('#tools').offsetHeight || 36) + 8;
   const askH = ask.classList.contains('on') ? ask.offsetHeight : 0;
   const askW = ask.offsetWidth || Math.min(330, r.width - 20);
@@ -4308,7 +4331,10 @@ if(window.visualViewport){
        to each new answer in turn */
     if(ask.classList.contains('on') && S.sel)
       frameOn(BY_CODE[S.sel], {forAsk:true, fly:true, ms:200});
+    /* iOS moves the page once the keyboard has finished arriving */
+    setTimeout(learnPan, 350);
   });
+  window.visualViewport.addEventListener('scroll', ()=>setTimeout(learnPan, 100));
 }
 window.addEventListener('resize', ()=>{
   unitCache = 0; if(!bits.length) sizeCanvas();
