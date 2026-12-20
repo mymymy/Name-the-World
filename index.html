@@ -988,7 +988,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v220</span>
+      <span id="build" class="caps">build 20 dec · v221</span>
     </div>
   </div>
 </div>
@@ -4391,7 +4391,9 @@ function layoutFlags(){
   wrap.style.setProperty('--tipb', tipB + 'px');
   /* room for the tip is kept whether or not one is showing, so the flag does
      not jump each time one comes and goes */
-  wrap.style.setProperty('--boxb', (tipB + Math.max(34, listH) + 8) + 'px');
+  /* room over the box only for wrong guesses that are there to show - the
+     floating tip it was once kept for is not used in this game */
+  wrap.style.setProperty('--boxb', (tipB + (listH ? listH + 8 : 0)) + 'px');
 }
 function placeFloaters(){
   layoutFlags();
