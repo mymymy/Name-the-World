@@ -376,9 +376,11 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagcard,.flagnext{position:absolute;left:var(--cardl,10px);right:var(--cardl,10px);
   top:10px;bottom:var(--cardb,56px);border-radius:18px;background:var(--panel);
   box-shadow:0 10px 28px rgba(20,26,28,.22);will-change:transform}
-/* The slide beside it while one is being dragged or slid along: an empty card
-   with an empty box, standing in for the next until it is known - which flag
-   comes next is only decided once the move is made. */
+/* The slide beside it while one is being dragged or slid along: the flag that
+   comes next (or came before), already loaded, over an empty box. */
+.flagnext .nextbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px)}
+.flagnext .nextbox img{width:100%;height:100%;object-fit:contain;display:block;
+  filter:drop-shadow(0 1px 2px rgba(20,26,28,.3))}
 .flagnext .fakebox{position:absolute;left:16px;right:16px;bottom:16px;height:var(--fakeh,45px);
   box-sizing:border-box;border:1px solid var(--ink);border-radius:8px;
   display:flex;align-items:center;padding:0 12px;font-size:16px;color:var(--ink-3)}
@@ -917,7 +919,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v198</span>
+      <span id="build" class="caps">build 20 dec · v199</span>
     </div>
   </div>
 </div>
@@ -4794,6 +4796,9 @@ function showFlag(t){
     settleCard();
   };
   if(img.getAttribute('src') === src){ img.alt = alt; put(); return; }
+  /* chosen ahead and already decoded: straight on */
+  const ready = flagReady.get(t.code);
+  if(ready && ready.complete && ready.naturalWidth){ put(); return; }
   /* decoded first, so the slide does not arrive empty and fill in after */
   const pre = new Image(); pre.src = src;
   (pre.decode ? pre.decode() : Promise.resolve()).then(put, put);
@@ -4810,8 +4815,11 @@ function standIn(side){
   if(!nextSlide){
     nextSlide = document.createElement('div');
     nextSlide.className = 'flagnext';
-    nextSlide.innerHTML = '<div class="fakebox">Name it\u2026</div>';
+    nextSlide.innerHTML = '<div class="nextbox"><img alt=""></div><div class="fakebox">Name it\u2026</div>';
     nextSlide.side = side;
+    const code = side > 0 ? nextFlag() : prevFlag();
+    const im = nextSlide.querySelector('img');
+    if(code) im.src = flagSrc(code); else im.remove();
     nextSlide.style.setProperty('--fakeh', (ask.offsetHeight || 45) + 'px');
     $('#flagwrap').appendChild(nextSlide);
   }
@@ -4855,6 +4863,7 @@ function select(code){
   cancelHold(); clearWaiting();
   S.sel = code;
   syncPrev();
+  if(S.mode === 'flags') setTimeout(fillQueue, 0);
   const t = BY_CODE[code];
   if(t.isFlag) showFlag(t);
   const a = S.ans[code];
@@ -4965,7 +4974,34 @@ function clearWaiting(){
    over or changes. */
 let flagBack = [], flagFwd = [];
 function syncPrev(){ $('#prev').hidden = !(S.mode === 'flags' && flagBack.length); }
-function forgetFlags(){ flagBack = []; flagFwd = []; syncPrev(); }
+function forgetFlags(){ flagBack = []; flagFwd = []; flagQueue = []; syncPrev(); }
+/* The next few flags are chosen ahead of time and their pictures fetched and
+   decoded, so the slide coming in already has its flag on it - while it is
+   being dragged, and when it lands - and a run of quick skips never waits.
+   The one before is kept ready too. */
+let flagQueue = [];
+const flagReady = new Map();          // code -> a decoded picture, kept so it stays decoded
+const flagSrc = code => 'flags/' + BY_CODE[code].iso + '.svg';
+function warm(code){
+  if(!code || flagReady.has(code)) return;
+  const im = new Image(); im.src = flagSrc(code);
+  if(im.decode) im.decode().catch(()=>{});
+  flagReady.set(code, im);
+  if(flagReady.size > 12) flagReady.delete(flagReady.keys().next().value);
+}
+function fillQueue(){
+  const rest = unnamed();
+  flagQueue = flagQueue.filter(c => c !== S.sel && !S.ans[c] && rest.some(e=>e.code === c));
+  const pool = rest.filter(e => e.code !== S.sel && !flagQueue.includes(e.code));
+  while(flagQueue.length < 3 && pool.length)
+    flagQueue.push(pool.splice(Math.floor(Math.random()*pool.length), 1)[0].code);
+  flagQueue.forEach(warm);
+  warm(flagFwd[flagFwd.length - 1]);
+  warm(flagBack[flagBack.length - 1]);
+}
+/* what Next would bring, and what Previous would */
+function nextFlag(){ if(flagFwd.length) return flagFwd[flagFwd.length - 1]; fillQueue(); return flagQueue[0]; }
+function prevFlag(){ return flagBack[flagBack.length - 1]; }
 function previous(){
   if(!flagBack.length) return;
   if(S.sel) flagFwd.push(S.sel);
@@ -4993,8 +5029,9 @@ function advance(){
      the game went down the list from Afghanistan. Any flag still to name, then,
      other than the one just skipped. */
   if(S.mode === 'flags'){
-    const pool = rest.length > 1 ? rest.filter(e=>e.code !== S.sel) : rest;
-    pick = pool[Math.floor(Math.random()*pool.length)];
+    fillQueue();
+    const q = flagQueue.shift();
+    pick = q ? BY_CODE[q] : rest[0];
   }
   else if(from && from.c){
     let best = Infinity;
