@@ -392,7 +392,10 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   filter:drop-shadow(0 1px 2px rgba(20,26,28,.3));
   -webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 /* a carousel, not a deck: slides only ever move straight across */
-#flagcard.slide,.flagnext.slide{transition:transform .24s cubic-bezier(.25,.8,.3,1)}
+#flagcard.slide,.flagnext.slide{transition:transform .24s cubic-bezier(.25,.8,.3,1), bottom .22s ease-out}
+/* and the card grows and shrinks with the keyboard rather than jumping */
+#flagcard,.flagnext{transition:bottom .22s ease-out}
+#mapwrap.flags #tools{transition:bottom .22s ease-out}
 /* inside the card: the box across its foot, the tip centred above it */
 #mapwrap.flags #ask{left:16px!important;right:16px!important;width:auto!important;max-width:none!important;
   top:auto!important;bottom:16px!important;transform:none!important;box-shadow:none}
@@ -914,7 +917,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v196</span>
+      <span id="build" class="caps">build 20 dec · v197</span>
     </div>
   </div>
 </div>
@@ -4207,6 +4210,24 @@ find.addEventListener('focus', ()=>{ if(S.mode === 'flags') layoutFlags(); });
    big screen; from just under the header down to Previous and Next, which sit
    along the foot - or just above the keyboard, when that is up. Inside it, the
    box across the foot, the tip above that, and the flag in all the rest. */
+/* Where Previous and Next sit, from the foot: along it with no keyboard - the
+   card then fills the screen - or just above the keyboard when there is one.
+   kbTop() takes a focused box to mean a keyboard, for hosts that never report
+   one; but Chrome can put the keyboard away and leave the box focused, and the
+   card sat half way up the screen with nothing below it. So once the visual
+   viewport has once been seen to shrink for a keyboard, it is believed: the
+   keyboard is up when it says so, and not otherwise. */
+let vvReports = false;
+function flagKeyboard(r, vv){
+  let hidden;
+  if(vv){
+    const gone = innerHeight - vv.height;
+    if(gone > 100) vvReports = true;
+    if(vvReports) hidden = gone > 100 ? Math.max(0, r.bottom - (vv.height - 64)) : 0;
+  }
+  if(hidden === undefined) hidden = Math.max(0, r.bottom - (kbTop() - (vv ? vv.offsetTop : 0)));
+  return hidden > 60 ? Math.max(10, hidden + flagExtra + 10) : 10;
+}
 function layoutFlags(){
   const VARS = ['--cardl','--cardb','--toolsb','--tipb','--boxb'];
   if(S.mode !== 'flags'){ VARS.forEach(v=>wrap.style.removeProperty(v)); return; }
@@ -4215,8 +4236,7 @@ function layoutFlags(){
      shoved the page up, offsetTop is how far, and counting it put Next that far
      down, under the strip. Wrong the other way, this only leaves a gap. */
   const vv = window.visualViewport;
-  const hidden = Math.max(0, r.bottom - (kbTop() - (vv ? vv.offsetTop : 0)));
-  const toolsB = hidden > 60 ? Math.max(10, hidden + flagExtra + 10) : 10;
+  const toolsB = flagKeyboard(r, vv);
   const toolsH = $('#tools').offsetHeight || 36;
   const cardB = toolsB + toolsH + 10;
   const cardL = Math.max(10, (r.width - 520) / 2);
