@@ -6,7 +6,7 @@
    with the page, so the whole game works with no connection.
 
    Bump VERSION to retire the old cache and publish a new one. */
-const VERSION = 'ntw-v188';
+const VERSION = 'ntw-v189';
 const SHELL = [
   './',
   './index.html',

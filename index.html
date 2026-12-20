@@ -425,6 +425,7 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   border-radius:10px;line-height:1.2;text-align:center}
 #flagresult[hidden],#flagwrong[hidden]{display:none}
 #flagresult.ok{background:#E3EEDB}
+#flagresult .st:empty{display:none}
 #flagresult .st{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 #flagresult.ok .st{color:var(--ok)}
 #flagresult.told .st{color:#8A5A0A}
@@ -958,7 +959,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v207</span>
+      <span id="build" class="caps">build 20 dec · v208</span>
     </div>
   </div>
 </div>
@@ -2684,7 +2685,8 @@ function flagStatus(){
   res.hidden = !settled;
   if(settled){
     res.className = a.ok ? 'ok' : 'told';
-    res.querySelector('.st').textContent = a.ok ? 'Correct' : 'Revealed';
+    /* named: the green box says it, so no word; given away: say so */
+    res.querySelector('.st').textContent = a.ok ? '' : 'Revealed';
     res.querySelector('.nm').textContent = t.name;
   }
   wrongEl.hidden = !wrong.length;
