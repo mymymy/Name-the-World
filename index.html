@@ -429,11 +429,15 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagresult .st{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 #flagresult.ok .st{color:var(--ok)}
 #flagresult.told .st{color:#8A5A0A}
-#flagresult .nm{font-size:24px;font-weight:700;color:var(--ink);margin-top:2px}
-/* the wrong guesses, one to a line and struck through, over the box or the answer */
-#flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);text-align:center;
+/* the face comes in one weight; the bold here was the browser's own thickening */
+#flagresult .nm{font-size:26px;font-weight:400;color:var(--ink);margin-top:2px}
+/* the wrong guesses, struck through, side by side and wrapping onto another
+   line only when they run out of room - over the box or the answer */
+#flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);
+  display:flex;flex-wrap:wrap;justify-content:center;gap:2px 14px;
   font-size:14px;line-height:1.4;color:var(--ink-3)}
-#flagwrong div{text-decoration:line-through}
+#flagwrong[hidden]{display:none}
+#flagwrong span{text-decoration:line-through;white-space:nowrap}
 /* the card says all of it, so the floating tip is not needed in this game */
 #mapwrap.flags #tip{display:none!important}
 /* inside the card: the box across its foot, the tip centred above it */
@@ -959,7 +963,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v208</span>
+      <span id="build" class="caps">build 20 dec · v209</span>
     </div>
   </div>
 </div>
@@ -2690,7 +2694,7 @@ function flagStatus(){
     res.querySelector('.nm').textContent = t.name;
   }
   wrongEl.hidden = !wrong.length;
-  wrongEl.replaceChildren(...wrong.map(n => { const d = document.createElement('div'); d.textContent = n; return d; }));
+  wrongEl.replaceChildren(...wrong.map(n => { const d = document.createElement('span'); d.textContent = n; return d; }));
   layoutFlags();
 }
 /* A marker on a country too small to make out is an aid, not the thing being
@@ -5014,7 +5018,8 @@ function answer(text){
      answer's final state would lose every one of them - the right answer
      overwrites the wrong one and takes the evidence with it. */
   const said = (old && old.wrong) ? old.wrong.slice() : [];
-  if(guess.code !== t.code && !said.includes(guess.code) && said.length < 4)
+  /* ten kept, to show on the card; the board is only ever sent the first four */
+  if(guess.code !== t.code && !said.includes(guess.code) && said.length < 10)
     said.push(guess.code);
   /* Where in the run this place was reached. Kept from the first time it was
      answered: coming back to a place already tried is the same visit, and the
@@ -5245,7 +5250,7 @@ function reportPicks(){
     const a = S.ans[e.code];
     if(!a || !a.n || S.sent[e.code]) continue;
     const one = [e.code, a.told ? 't' : (a.ok ? 'h' : 'm'), a.n];
-    if(a.wrong && a.wrong.length) one.push(a.wrong);
+    if(a.wrong && a.wrong.length) one.push(a.wrong.slice(0, 4));
     out.push(one);
   }
   if(!out.length) return;
