@@ -912,7 +912,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v191</span>
+      <span id="build" class="caps">build 20 dec · v192</span>
     </div>
   </div>
 </div>
@@ -4180,27 +4180,16 @@ function inView(t, r){
 /* Next goes up with them, right-aligned just under the box - it was left at the
    foot of the screen, under the keys. */
 const FLAG_VARS = ['--flagb','--askb','--tipb','--toolsb','--edge'];
-/* What Safari stacks over the page above the keyboard - the address strip, the
-   autofill buttons - is not the same height from one layout to the next, and no
-   viewport API reports it, so ACCESSORY is a guess that is sometimes short. When
-   it is, iOS shoves the whole page up to bring the box into view, which hides
-   the header and leaves Next under the strip. That shove is the measurement:
-   it is added to the room kept below, the stack re-laid, and the figure kept
-   for next time. Learnt at most once each time the box takes focus. */
-let flagExtra = 32, panLearnt = false;
-try{ const v = +(store && store.getItem('name-the-world/kb-extra')); if(v > 0) flagExtra = v; }catch(e){}
-function learnPan(){
-  if(S.mode !== 'flags' || document.activeElement !== find || panLearnt) return;
-  const vv = window.visualViewport;
-  const pan = (vv ? vv.offsetTop : 0) + (window.scrollY || 0);
-  if(pan < 4) return;
-  panLearnt = true;
-  flagExtra = Math.min(200, flagExtra + Math.round(pan) + 8);
-  try{ store && store.setItem('name-the-world/kb-extra', String(flagExtra)); }catch(e){}
-  window.scrollTo(0, 0);
-  layoutFlags();
-}
-find.addEventListener('focus', ()=>{ panLearnt = false; });
+/* What the browser stacks over the page above the keyboard - Chrome's and
+   Safari's address strip, the autofill buttons - is taller than ACCESSORY allows
+   for in some layouts, and no viewport API reports it. Measured off a phone in
+   Chrome, where it stood 44px taller, so the flags game keeps that much more,
+   with a little to spare.
+   It was learnt instead, from how far iOS shoved the page up when the box took
+   focus - but iOS shoves it whether or not the box is covered, so the figure
+   grew with every flag until there was no room left for the flag at all. */
+const flagExtra = 52;
+try{ store && store.removeItem('name-the-world/kb-extra'); }catch(e){}
 /* and once the keyboard has gone, the page back where it belongs */
 find.addEventListener('blur', ()=>{ if(S.mode === 'flags') setTimeout(()=>window.scrollTo(0, 0), 60); });
 function layoutFlags(){
@@ -4227,7 +4216,8 @@ function layoutFlags(){
   wrap.style.setProperty('--askb', askB + 'px');
   wrap.style.setProperty('--tipb', tipB + 'px');
   wrap.style.setProperty('--edge', Math.max(8, (r.width - askW)/2) + 'px');
-  wrap.style.setProperty('--flagb', Math.max(0, tipB + tipH - 12) + 'px');
+  /* and whatever happens, room for a flag: at least 120px of it */
+  wrap.style.setProperty('--flagb', Math.max(0, Math.min(r.height - 160, tipB + tipH - 12)) + 'px');
 }
 function placeFloaters(){
   layoutFlags();
@@ -4339,10 +4329,7 @@ if(window.visualViewport){
        to each new answer in turn */
     if(ask.classList.contains('on') && S.sel)
       frameOn(BY_CODE[S.sel], {forAsk:true, fly:true, ms:200});
-    /* iOS moves the page once the keyboard has finished arriving */
-    setTimeout(learnPan, 350);
   });
-  window.visualViewport.addEventListener('scroll', ()=>setTimeout(learnPan, 100));
 }
 window.addEventListener('resize', ()=>{
   unitCache = 0; if(!bits.length) sizeCanvas();
