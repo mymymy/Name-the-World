@@ -412,13 +412,7 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
    the thing to press */
 #mapwrap.flags #tools button{background:none;border:0;box-shadow:none;padding:10px 6px;color:var(--ink-2)}
 #mapwrap.flags #tools button.waiting{background:none;color:var(--ok);font-weight:700}
-/* how the flag stands: a strip across the top of the card, and once settled,
-   the answer in place of the box */
-#flagcard::before{content:'';position:absolute;left:0;right:0;top:0;height:6px;
-  border-radius:18px 18px 0 0;background:transparent;transition:background .2s}
-#flagcard.ok::before{background:var(--right)}
-#flagcard.told::before{background:var(--told)}
-#flagcard.miss::before{background:var(--miss)}
+/* how the flag stands: once settled, the answer in place of the box */
 /* the answer, centred where the box was: in a green box when it was named, on
    the card itself when it was given away */
 #flagresult{position:absolute;left:16px;right:16px;bottom:16px;padding:10px 14px;
@@ -963,7 +957,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v209</span>
+      <span id="build" class="caps">build 20 dec · v210</span>
     </div>
   </div>
 </div>
@@ -2676,8 +2670,7 @@ function paintMap(){
 /* The card says how this flag stands. Settled - named, or given away - the box
    makes way for the answer: the name, the word for how it went, and anything
    said wrong before it. Still open after a wrong guess, the guesses so far sit
-   in red over the box. And a strip across the top of the card in the colour of
-   the answer: green named, amber given away, red guessed wrong so far. */
+   over the box. */
 function flagStatus(){
   const card = $('#flagcard'), res = $('#flagresult'), wrongEl = $('#flagwrong');
   const t = S.sel && BY_CODE[S.sel], a = t && S.ans[t.code];
