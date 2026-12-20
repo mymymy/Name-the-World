@@ -378,7 +378,15 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   /* No outline: the flag stands on the paper by its shadow alone, which follows
      its own edge - so Nepal, the one that is not a rectangle, keeps its shape. */
   filter:drop-shadow(0 8px 10px rgba(20,26,28,.26));
+  -webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
 }
+/* a swipe: the flag follows the finger, and the next one slides in from the
+   side it was swiped towards (see the swipe handler) */
+#flagimg.back{transition:transform .18s ease-out}
+@keyframes flagFromR{from{transform:translateX(56px);opacity:0}to{transform:none;opacity:1}}
+@keyframes flagFromL{from{transform:translateX(-56px);opacity:0}to{transform:none;opacity:1}}
+#flagimg.in-r{animation:flagFromR .2s ease-out}
+#flagimg.in-l{animation:flagFromL .2s ease-out}
 /* nothing to anchor to, so the question sits in the middle of its own accord */
 /* centred by being boxed in rather than by being shifted, for the same reason
    the anchored box no longer carries a transform */
@@ -904,7 +912,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v190</span>
+      <span id="build" class="caps">build 20 dec · v191</span>
     </div>
   </div>
 </div>
@@ -4724,10 +4732,15 @@ let holdTimer = 0;
 function hold(fn, ms){ clearTimeout(holdTimer); holdTimer = setTimeout(fn, ms); }
 function cancelHold(){ clearTimeout(holdTimer); holdTimer = 0; }
 
+let slideDir = 0;     // 1: the new flag comes in from the right, -1: from the left
 function showFlag(t){
   const img = $('#flagimg');
   img.src = 'flags/' + t.iso + '.svg';
   img.alt = S.ans[t.code] ? ('Flag of ' + t.name) : 'Flag to name';
+  img.classList.remove('in-r', 'in-l', 'back');
+  img.style.transform = '';
+  if(slideDir && !calm){ void img.offsetWidth; img.classList.add(slideDir > 0 ? 'in-r' : 'in-l'); }
+  slideDir = 0;
 }
 function select(code){
   cancelHold(); clearWaiting();
@@ -4847,6 +4860,7 @@ function forgetFlags(){ flagBack = []; flagFwd = []; syncPrev(); }
 function previous(){
   if(!flagBack.length) return;
   if(S.sel) flagFwd.push(S.sel);
+  slideDir = -1;
   select(flagBack.pop());
 }
 
@@ -4860,6 +4874,7 @@ function advance(){
   if(S.mode === 'flags'){
     if(!S.sel) forgetFlags();
     else {
+      slideDir = 1;
       flagBack.push(S.sel);
       if(flagBack.length > 300) flagBack.shift();
       if(flagFwd.length){ select(flagFwd.pop()); return; }
@@ -5547,6 +5562,37 @@ $('#skip').onclick = ()=> $('#skip').classList.contains('result') ? openSheet() 
    input: the keyboard would start to go down mid-tap, taking the button with it,
    and come straight back up for the next flag. */
 $('#prev').onclick = previous;
+/* Swipe the flag: left for the next one, right for the one before - the same as
+   the two buttons. The flag follows the finger while it is down, and springs
+   back if the move was too short, too slow or more up and down than across. */
+(()=>{
+  const wrapEl = $('#flagwrap'), img = $('#flagimg');
+  let x0 = 0, y0 = 0, t0 = 0, id = null;
+  wrapEl.addEventListener('pointerdown', e=>{
+    if(S.mode !== 'flags' || id !== null) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = performance.now();
+    try{ wrapEl.setPointerCapture(id); }catch(err){}
+    img.classList.remove('back', 'in-r', 'in-l');
+  });
+  wrapEl.addEventListener('pointermove', e=>{
+    if(e.pointerId !== id) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    if(Math.abs(dx) > Math.abs(dy)) img.style.transform = `translateX(${dx * 0.6}px)`;
+  });
+  const end = e=>{
+    if(e.pointerId !== id) return;
+    id = null;
+    const dx = e.clientX - x0, dy = e.clientY - y0, dt = performance.now() - t0;
+    const swipe = e.type === 'pointerup' && Math.abs(dx) > 48 && Math.abs(dx) > 1.5*Math.abs(dy) && dt < 800;
+    const fwd = dx < 0;
+    if(swipe && !fwd && !flagBack.length) return springBack();
+    if(!swipe) return springBack();
+    if(fwd) $('#skip').click(); else previous();
+  };
+  const springBack = ()=>{ img.classList.add('back'); img.style.transform = ''; };
+  wrapEl.addEventListener('pointerup', end);
+  wrapEl.addEventListener('pointercancel', end);
+})();
 for(const id of ['#skip', '#prev']) $(id).addEventListener('mousedown', e=>{
   if(S.mode === 'flags' && document.activeElement === find) e.preventDefault();
 });
