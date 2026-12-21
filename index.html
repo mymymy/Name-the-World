@@ -403,12 +403,12 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
    its corners can be rounded, and the outline rounds with them. */
 #flagbox{position:absolute;left:16px;right:16px;top:16px;bottom:var(--boxb,110px);
   display:flex;align-items:center;justify-content:center}
-/* A 1px line round the flag, 70% black, drawn off the flag's own pixels - four
+/* A half-pixel line round the flag, 70% black, drawn off the flag's own pixels - four
    hard shadows a pixel out each way - so it follows Nepal's shape too, where a
    border on the picture's box would be a rectangle round the space it sits in.
    And under it all, the soft shadow it had before. */
-#flagimg,.flagnext .nextbox img{filter:drop-shadow(1px 0 0 rgba(0,0,0,.7)) drop-shadow(-1px 0 0 rgba(0,0,0,.7))
-  drop-shadow(0 1px 0 rgba(0,0,0,.7)) drop-shadow(0 -1px 0 rgba(0,0,0,.7))
+#flagimg,.flagnext .nextbox img{filter:drop-shadow(.5px 0 0 rgba(0,0,0,.7)) drop-shadow(-.5px 0 0 rgba(0,0,0,.7))
+  drop-shadow(0 .5px 0 rgba(0,0,0,.7)) drop-shadow(0 -.5px 0 rgba(0,0,0,.7))
   drop-shadow(0 1px 3px rgba(20,26,28,.3))}
 #flagimg{max-width:100%;max-height:100%;object-fit:contain;display:block;border-radius:2px;
   -webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -995,7 +995,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 20 dec · v222</span>
+      <span id="build" class="caps">build 21 dec · v223</span>
     </div>
   </div>
 </div>
@@ -5365,10 +5365,10 @@ function openSheet(){
          zoom - none at all on a desktop fitted to the screen - and two hundred
          of them at once would be unreadable anyway. One at a time, flown to and
          named, is the thing that was wanted. */
-      const where = !!(e.c || e.cll);
+      const where = !!(e.c || e.cll) || !!e.isFlag;
       const r = document.createElement(where ? 'button' : 'div');
       r.className = 'r' + (where ? ' go' : '');
-      if(where){ r.type = 'button'; r.onclick = ()=> showMe(e.code); }
+      if(where){ r.type = 'button'; r.onclick = ()=> e.isFlag ? showFlagCard(e.code) : showMe(e.code); }
       const of = e.of ? ` <small>${esc(e.of)}</small>` : '';
       /* in the flags game, the flag itself beside its name - the name alone is
          the half of it you already know */
@@ -5510,6 +5510,14 @@ function shutSheet(){ $('#sheet').classList.remove('on'); clockTick(); }
 /* Here is where that one is. Nothing is written down: the run is over and may
    already be on a board, so being shown where Kyrgyzstan was must not turn a
    wrong answer into a given-away one behind your back. */
+/* the flags game's way of taking you to one: its card, with the answer on it */
+function showFlagCard(code){
+  if(!BY_CODE[code]) return;
+  shutSheet(); closeAsk();
+  if(S.sel && S.sel !== code) flagBack.push(S.sel);
+  flagFwd = [];
+  select(code);
+}
 function showMe(code){
   const t = BY_CODE[code]; if(!t) return;
   shutSheet(); closeAsk();
