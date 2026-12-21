@@ -995,7 +995,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 21 dec · v223</span>
+      <span id="build" class="caps">build 21 dec · v224</span>
     </div>
   </div>
 </div>
@@ -1142,7 +1142,7 @@ function snapshot(){
   return JSON.stringify({v:1, ans:S.ans, mode:S.mode, playing:S.playing,
                          scope:S.scope, continent:S.continent, pick:S.pick, round:S.round,
                          list:S.list, times:S.times, hailed:S.hailed,
-                         sent:S.sent, opened:S.opened});
+                         sent:S.sent, opened:S.opened, deck:S.deck});
 }
 function save(){
   if(!store) return;
@@ -1174,6 +1174,7 @@ function restore(){
   if(['all','continent','random'].includes(o.scope)) S.scope = o.scope;
   if(CONTINENTS.includes(o.continent)) S.continent = o.continent;
   if(Array.isArray(o.pick)) S.pick = o.pick.filter(c=>BY_CODE[c]);
+  if(Array.isArray(o.deck)) S.deck = o.deck.filter(c=>BY_CODE[c]);
   if(typeof o.round === 'number') S.round = o.round;
   if(S.scope === 'random' && !S.pick.length) S.scope = 'all';
   return Object.keys(ans).length > 0;
@@ -5121,14 +5122,43 @@ function clearWaiting(){
    steps back through the flags seen, and Next retraces them before dealing a
    new one - back and forward, as in a browser. Forgotten when the game starts
    over or changes. */
-let flagBack = [], flagFwd = [];
-function syncPrev(){ $('#prev').hidden = !(S.mode === 'flags' && flagBack.length); }
-function forgetFlags(){ flagBack = []; flagFwd = []; flagQueue = []; syncPrev(); }
-/* The next few flags are chosen ahead of time and their pictures fetched and
-   decoded, so the slide coming in already has its flag on it - while it is
-   being dragged, and when it lands - and a run of quick skips never waits.
-   The one before is kept ready too. */
-let flagQueue = [];
+/* Moving through the flags.
+   Next is always the next flag still to name, in an order dealt once at the
+   start of the game - so a flag skipped comes round again, in its turn, once
+   the rest have been seen, and keeps coming round until it is named.
+   Previous is the card seen before this one, and the one before that, as
+   they were seen: going back is going back.
+   Opened from the result, the two walk the list of misses instead, in its
+   order, and Next after the last of them is the result again. */
+let flagBack = [], flagReview = null, lastMisses = [];
+function syncPrev(){
+  $('#prev').hidden = !(S.mode === 'flags' && (flagReview ? flagReview.i > 0 : flagBack.length));
+}
+function forgetFlags(){ flagBack = []; flagReview = null; syncPrev(); }
+/* the order, dealt once per game and kept with the saved game */
+function flagDeck(){
+  const t = targets().map(e => e.code);
+  const have = new Set(t);
+  if(!Array.isArray(S.deck) || S.deck.length !== t.length || !S.deck.every(c => have.has(c))){
+    const d = t.slice();
+    for(let i = d.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+    S.deck = d;
+  }
+  return S.deck;
+}
+/* the next flag still to name after this one, going round */
+function deckNext(from){
+  const d = flagDeck(), n = d.length;
+  let i = from ? d.indexOf(from) : -1;
+  for(let k = 1; k <= n; k++){
+    const c = d[(i + k + n) % n];
+    if(!S.ans[c] && c !== from) return c;
+  }
+  return null;
+}
+/* The pictures of the next few, and the one before, fetched and decoded ahead,
+   so the slide coming in already has its flag on it - while it is dragged,
+   and when it lands - and a run of quick skips never waits. */
 const flagReady = new Map();          // code -> a decoded picture, kept so it stays decoded
 const flagSrc = code => 'flags/' + BY_CODE[code].iso + '.svg';
 function warm(code){
@@ -5139,25 +5169,35 @@ function warm(code){
   if(flagReady.size > 12) flagReady.delete(flagReady.keys().next().value);
 }
 function fillQueue(){
-  const rest = unnamed();
-  flagQueue = flagQueue.filter(c => c !== S.sel && !S.ans[c] && rest.some(e=>e.code === c));
-  const pool = rest.filter(e => e.code !== S.sel && !flagQueue.includes(e.code));
-  while(flagQueue.length < 3 && pool.length)
-    flagQueue.push(pool.splice(Math.floor(Math.random()*pool.length), 1)[0].code);
-  flagQueue.forEach(warm);
-  warm(flagFwd[flagFwd.length - 1]);
-  warm(flagBack[flagBack.length - 1]);
+  let c = S.sel;
+  for(let k = 0; k < 3; k++){ c = flagReview ? flagReview.list[flagReview.i + 1 + k] : deckNext(c); if(!c) break; warm(c); }
+  warm(prevFlag());
 }
 /* what Next would bring, and what Previous would */
-function nextFlag(){ if(flagFwd.length) return flagFwd[flagFwd.length - 1]; fillQueue(); return flagQueue[0]; }
-function prevFlag(){ return flagBack[flagBack.length - 1]; }
+function nextFlag(){
+  if(flagReview) return flagReview.list[flagReview.i + 1];
+  return deckNext(S.sel);
+}
+function prevFlag(){
+  if(flagReview) return flagReview.list[flagReview.i - 1];
+  return flagBack[flagBack.length - 1];
+}
 function previous(){
+  if(flagReview){
+    if(flagReview.i > 0) select(flagReview.list[--flagReview.i]);
+    return;
+  }
   if(!flagBack.length) return;
-  if(S.sel) flagFwd.push(S.sel);
   select(flagBack.pop());
 }
 
 function advance(){
+  if(S.mode === 'flags' && flagReview && S.sel){
+    if(flagReview.i + 1 < flagReview.list.length){ select(flagReview.list[++flagReview.i]); return; }
+    flagReview = null; syncPrev();
+    S.sel = null; closeAsk(); render(); openSheet();
+    return;
+  }
   const rest = unnamed();
   if(!rest.length){
     S.sel = null; closeAsk(); render();
@@ -5165,24 +5205,18 @@ function advance(){
     return;
   }
   if(S.mode === 'flags'){
-    if(!S.sel) forgetFlags();
-    else {
-      flagBack.push(S.sel);
-      if(flagBack.length > 300) flagBack.shift();
-      if(flagFwd.length){ select(flagFwd.pop()); return; }
+    if(!S.sel){
+      forgetFlags();
+      /* a game begun from nothing is dealt afresh, rather than in last time's order */
+      if(!targets().some(e => S.ans[e.code])) S.deck = null;
     }
+    else { flagBack.push(S.sel); if(flagBack.length > 300) flagBack.shift(); }
+    select(deckNext(S.sel) || rest[0].code);
+    return;
   }
   const from = S.sel ? BY_CODE[S.sel] : null;
   let pick = rest[0];
-  /* A flag has no place, so "the nearest one still to name" found nothing and
-     the game went down the list from Afghanistan. Any flag still to name, then,
-     other than the one just skipped. */
-  if(S.mode === 'flags'){
-    fillQueue();
-    const q = flagQueue.shift();
-    pick = q ? BY_CODE[q] : rest[0];
-  }
-  else if(from && from.c){
+  if(from && from.c){
     let best = Infinity;
     for(const e of rest){
       if(!e.c) continue;
@@ -5256,6 +5290,11 @@ function renderTally(){
      Next has nothing to advance to at that point, so it offers the result. */
   const done = named === t.length;
   const skip = $('#skip');
+  /* walking the misses from the result, Next is Next until the last of them */
+  if(done && S.mode === 'flags' && flagReview && flagReview.i + 1 < flagReview.list.length){
+    skip.classList.remove('result'); skip.disabled = false; skip.textContent = 'Next';
+    return;
+  }
   if(done) clearWaiting();                   // before the label, since it sets one
   skip.classList.toggle('result', done);
   skip.disabled = false;
@@ -5356,6 +5395,7 @@ function openSheet(){
   $('#sheetmiss').hidden = !misses.length;
   $('#misshead').textContent = misses.length === 1 ? 'The one you missed'
                                                   : `The ${misses.length} you missed`;
+  lastMisses = misses.map(e => e.code);
   if(misses.length){
     misses.forEach(e=>{
       const a = S.ans[e.code];
@@ -5514,8 +5554,7 @@ function shutSheet(){ $('#sheet').classList.remove('on'); clockTick(); }
 function showFlagCard(code){
   if(!BY_CODE[code]) return;
   shutSheet(); closeAsk();
-  if(S.sel && S.sel !== code) flagBack.push(S.sel);
-  flagFwd = [];
+  flagReview = {list: lastMisses.slice(), i: Math.max(0, lastMisses.indexOf(code))};
   select(code);
 }
 function showMe(code){
@@ -5864,14 +5903,14 @@ $('#restart2').onclick = ()=>{
   restartArmed = setTimeout(disarmRestart, 5000);
 };
 $('#skip').onclick = ()=>{
-  if($('#skip').classList.contains('result')) return openSheet();
+  if($('#skip').classList.contains('result') && !flagReview) return openSheet();
   if(S.mode === 'flags' && S.sel) return slideCard(1, advance);
   advance();
 };
 /* Over the keyboard in the flags game, pressing Next must not take focus off the
    input: the keyboard would start to go down mid-tap, taking the button with it,
    and come straight back up for the next flag. */
-$('#prev').onclick = ()=>{ if(flagBack.length) slideCard(-1, previous); };
+$('#prev').onclick = ()=>{ if(prevFlag()) slideCard(-1, previous); };
 /* Swipe the card along: left for the next flag, right for the one before - the
    same as the two buttons. The card and the slide beside it follow the finger,
    straight across, and go back if the move was too short, too slow or more up
@@ -5900,7 +5939,7 @@ $('#prev').onclick = ()=>{ if(flagBack.length) slideCard(-1, previous); };
     }
     if(Math.abs(dx) <= Math.abs(dy)) return;
     const side = dx < 0 ? 1 : -1;
-    if(side < 0 && !flagBack.length){ dropStandIn(); dx *= 0.25; }
+    if(side < 0 && !prevFlag()){ dropStandIn(); dx *= 0.25; }
     else standIn(side).style.transform = `translateX(${dx + side * slideSpan()}px)`;
     card.style.transform = `translateX(${dx}px)`;
   });
@@ -5922,10 +5961,10 @@ $('#prev').onclick = ()=>{ if(flagBack.length) slideCard(-1, previous); };
     const swipe = e.type === 'pointerup' && Math.abs(dx) > 48 && Math.abs(dx) > 1.5*Math.abs(dy) && dt < 800;
     if(!swipe) return goBack();
     if(dx < 0){
-      if($('#skip').classList.contains('result')){ goBack(); return openSheet(); }
+      if($('#skip').classList.contains('result') && !flagReview){ goBack(); return openSheet(); }
       return slideCard(1, advance);
     }
-    if(!flagBack.length) return goBack();
+    if(!prevFlag()) return goBack();
     slideCard(-1, previous);
   };
   wrapEl.addEventListener('pointerup', end);
