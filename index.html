@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v225</span>
+      <span id="build" class="caps">build 23 dec · v226</span>
     </div>
   </div>
 </div>
@@ -5530,20 +5530,18 @@ function openClaim(key, score, total, ms){
     $('#claimrow').style.display = 'none';
     $('#claimwhere').textContent = '';
     $('#claimrank').textContent = '';
-    /* only said to be on the board if the board took it */
-    if(done.shared === false){
-      $('#claim label').textContent = 'Saved on this device';
-      note.textContent = `As ${done.n} \u2014 the leaderboard could not be reached at the time.`;
-      return;
-    }
-    $('#claim label').textContent = 'On the leaderboard';
-    note.textContent = `Added as ${done.n}.`;
+    /* one line, the name and where it stands - and only said to be on the
+       board if the board took it */
+    $('#claim label').style.display = 'none';
+    if(done.shared === false){ note.textContent = `${done.n} \u2014 saved on this device`; return; }
+    note.textContent = `${done.n} \u2014 on leaderboard`;
     standing(key, score, ms, done.n);
     return;
   }
   $('#claimgo').disabled = false;
   $('#claimrow').style.display = '';
   $('#claimname').value = askedName();
+  $('#claim label').style.display = '';
   $('#claim label').textContent = 'Add your name to the leaderboard';
   /* The hard board does not count a place the suggestions were showing for, so
      the run is worth less there than the result above says. Saying which board
@@ -5567,11 +5565,12 @@ async function standing(key, score, ms, added){
   const mine = claiming;
   try{
     const {rows, shared} = await Board.list(key);
-    if(claiming !== mine || !shared || rows.length < 3) return;
+    /* the form lets go of the run once it is added, so that is not a reason to stop */
+    if((!added && claiming !== mine) || !shared || rows.length < 3) return;
     if(added){
       const n = rows.filter(r=>r.s > score || (r.s === score && r.ms < ms)).length + 1;
       const th = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1:'st', 2:'nd', 3:'rd'})[n % 10] || 'th';
-      $('#claimnote').textContent = `Added as ${added} \u2014 ${n}${th} on the leaderboard.`;
+      $('#claimnote').textContent = `${added} \u2014 ${n}${th} on leaderboard`;
       return;
     }
     const better = rows.filter(r=>r.s > score || (r.s === score && r.ms < ms)).length;
@@ -5639,7 +5638,11 @@ $('#claim').addEventListener('submit', async ev=>{
   if(res.shared && res.kept === false && res.best)
     note.textContent = `Added — though your best there is still ` +
                        `${res.best.s} of ${res.best.t} in ${clockText(res.best.ms)}.`;
-  else if(res.shared) note.textContent = `Added as ${name}.`;
+  else if(res.shared){
+    $('#claim label').style.display = 'none';
+    note.textContent = `${name} \u2014 on leaderboard`;
+    standing(sent.g, sent.s, sent.ms, name);
+  }
   else if(res.status === 400) note.textContent = 'The board would not take that name. Try another.';
   else if(res.status === 429) note.textContent = 'That is a lot of runs from here. Saved on this device; try the board again later.';
   else if(BOARD_URL) note.textContent = 'Saved on this device — the leaderboard could not be reached.';
