@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v229</span>
+      <span id="build" class="caps">build 23 dec · v230</span>
     </div>
   </div>
 </div>
@@ -2640,10 +2640,11 @@ function drawLabels(){
   layerLabels.textContent = '';
   labelList = [];
   const frag = document.createDocumentFragment();
+  const defs = document.createElementNS(NS, 'defs');
+  frag.appendChild(defs);
   want.forEach(e=>{
     const t = document.createElementNS(NS,'text');
-    const tilt = e.isCap ? 0 : labelAngle(e);
-    const q = tilt ? project(e.tiltAt0[0], e.tiltAt0[1]) : e.cll ? project(e.cll[0], e.cll[1]) : e.c;
+    const q = e.cll ? project(e.cll[0], e.cll[1]) : e.c;
     t.setAttribute('x', q[0].toFixed(1)); t.setAttribute('y', q[1].toFixed(1));
     /* a city name would sit on top of its own dot, so lift it clear - in em, so
        it holds its distance as the label font is rescaled on every zoom */
@@ -2651,8 +2652,30 @@ function drawLabels(){
     const text = e.name.length > 18 ? e.name.slice(0,17) + '\u2026' : e.name;
     t.textContent = text;
     frag.appendChild(t);
-    labelList.push({el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e),
-                    size: labelSpan(e), angle: tilt, long: e.tiltLen || 0, tilt: 0});
+    const L = {el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
+    /* a long, thin place gets a second copy of its name, set along a gentle
+       curve through the middle of it - used whenever it fits */
+    const cv = e.isCap ? null : labelCurve(e);
+    if(cv){
+      const [a, m, b] = cv.map(p => project(p[0], p[1]));
+      const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
+      const id = 'lp-' + e.code.replace(/[^A-Za-z0-9_-]/g, '_');
+      const path = document.createElementNS(NS, 'path');
+      path.id = id;
+      path.setAttribute('d', `M${a[0].toFixed(2)} ${a[1].toFixed(2)}Q${c[0].toFixed(2)} ${c[1].toFixed(2)} ${b[0].toFixed(2)} ${b[1].toFixed(2)}`);
+      defs.appendChild(path);
+      const ct = document.createElementNS(NS, 'text');
+      const tp = document.createElementNS(NS, 'textPath');
+      tp.setAttribute('href', '#' + id);
+      tp.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#' + id);
+      tp.setAttribute('startOffset', '50%');
+      tp.textContent = text;
+      ct.appendChild(tp);
+      frag.appendChild(ct);
+      L.cel = ct; L.bz = [a, c, b];
+      L.blen = bezLen(a, c, b);
+    }
+    labelList.push(L);
   });
   /* the bigger the place, the first claim on the room for its name */
   labelList.sort((p, q) => q.pri - p.pri);
@@ -2677,27 +2700,35 @@ function labelSpan(e){
   return 0;
 }
 /* The way a long, thin place runs, so its name can run the same way - Italy,
-   Japan, Cuba. Taken from the shape as it is drawn: the axis its area spreads
-   furthest along (the outline's second moments, its main pieces counted - not
-   Alaska, which swung the United States round to 34 degrees), and only
-   when it is clearly longer one way than the other and within LABEL_TILT of
-   level - steeper than that, a name has to be read with the head on one side,
-   so it stays level. As the map turns, shapes away from the middle lean, so it
-   is worked out again for each ten degrees of turn. */
-const LABEL_TILT = 45;
-function labelAngle(e){
-  if(!e.rings) return 0;
+   Mexico, Cuba, Norway - and not as a straight line stuck on at an angle,
+   which is how a name looks when it is placed by a program, but along a
+   gentle curve through the middle of the shape, as an atlas letters it.
+   Worked out from the shape as it is drawn. First the axis it is longest
+   along (the outline's second moments, its main pieces counted - not
+   Alaska, which swung the United States round). Then its middle line: the
+   shape cut across at nine points along that axis, the middle of the widest
+   stretch of land at each, and a smooth curve fitted through them, held to a
+   gentle bend. Only for a place clearly longer one way than the other, of
+   mostly solid land (not islands strung along a line), and running within
+   LABEL_TILT of level - steeper, a name is read with the head on one side, so
+   it stays level. Given as three points in longitude and latitude - the ends
+   and the middle - so it can be set wherever the map has turned to; shapes
+   lean as they move away from the centre, so it is worked out again for each
+   ten degrees of turn. */
+const LABEL_TILT = 55;
+function labelCurve(e){
+  if(!e.rings) return null;
   const at = Math.round(lam0 / 10);
-  if(e.tiltAt === at) return e.tilt;
+  if(e.curveAt === at) return e.curve;
+  e.curveAt = at; e.curve = null;
   /* unrolled round the place's own meridian, so one across the date line
      (Fiji) stays in one piece, then set where it sits from the centre */
   const own = e.cll ? e.cll[0] : lam0, off = wrapLon(own - lam0);
-  const parts = e.rings.map(r => {
+  const rings = e.rings.map(r => r.map(p => [wx(wrapLon(p[0] - own) + off, p[1]), wy(p[1])]));
+  const parts = rings.map(r => {
     let a = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
     for(let j = 0; j < r.length; j++){
-      const p0 = r[j], p1 = r[(j + 1) % r.length];
-      const x0 = wx(wrapLon(p0[0] - own) + off, p0[1]), y0 = wy(p0[1]);
-      const x1 = wx(wrapLon(p1[0] - own) + off, p1[1]), y1 = wy(p1[1]);
+      const [x0, y0] = r[j], [x1, y1] = r[(j + 1) % r.length];
       const c = x0 * y1 - x1 * y0;
       a += c; sx += (x0 + x1) * c; sy += (y0 + y1) * c;
       sxx += (x0*x0 + x0*x1 + x1*x1) * c; syy += (y0*y0 + y0*y1 + y1*y1) * c;
@@ -2708,31 +2739,86 @@ function labelAngle(e){
   });
   const most = Math.max(0, ...parts.map(q => q[0]));
   const whole = parts.reduce((t, q) => t + q[0], 0);
+  const main = [];
   let A = 0, Sx = 0, Sy = 0, Sxx = 0, Syy = 0, Sxy = 0;
-  for(const q of parts) if(q[0] >= most * 0.25){ A += q[0]; Sx += q[1]; Sy += q[2]; Sxx += q[3]; Syy += q[4]; Sxy += q[5]; }
-  let ang = 0;
-  if(A > 0 && A >= whole * 0.6){
-    const cx = Sx / A, cy = Sy / A;
-    const m20 = Sxx / A - cx*cx, m02 = Syy / A - cy*cy, m11 = Sxy / A - cx*cy;
-    const half = (m20 + m02) / 2, d = Math.sqrt(((m20 - m02) / 2) ** 2 + m11 * m11);
-    const l1 = half + d, l2 = Math.max(1e-12, half - d);
-    let t = 0.5 * Math.atan2(2 * m11, m20 - m02) * 180 / Math.PI;    // screen degrees, y down
-    if(t > 90) t -= 180; if(t <= -90) t += 180;
-    e.tiltLong = Math.sqrt(l1 / l2); e.tiltRaw = t;
-    e.tiltLen = Math.sqrt(12 * l1);           // its length, were it a strip
-    /* how much of that strip is land: near one for a solid shape, far less for
-       a scatter of islands strung along a line, whose name is better level */
-    e.tiltFill = A / (12 * Math.sqrt(l1 * l2));
-    if(e.tiltLong >= 2.25 && e.tiltFill >= 0.45 && Math.abs(t) >= 15 && Math.abs(t) <= LABEL_TILT){
-      ang = Math.round(t);
-      /* and a tilted name goes through the middle of the shape, along it -
-         Italy's usual spot is up by the Alps, where a slanted name runs off */
-      const lat = latOfY(cy);
-      e.tiltAt0 = [wrapLon(lam0 + (cx - 1000) / (PS * RAD * nl(lat * RAD))), lat];
+  parts.forEach((q, i) => { if(q[0] >= most * 0.25){ main.push(rings[i]); A += q[0]; Sx += q[1]; Sy += q[2]; Sxx += q[3]; Syy += q[4]; Sxy += q[5]; } });
+  if(!(A > 0) || A < whole * 0.6) return null;
+  const cx = Sx / A, cy = Sy / A;
+  const m20 = Sxx / A - cx*cx, m02 = Syy / A - cy*cy, m11 = Sxy / A - cx*cy;
+  const half = (m20 + m02) / 2, d = Math.sqrt(((m20 - m02) / 2) ** 2 + m11 * m11);
+  const l1 = half + d, l2 = Math.max(1e-12, half - d);
+  let th = 0.5 * Math.atan2(2 * m11, m20 - m02);                  // y down
+  if(th > Math.PI / 2) th -= Math.PI; if(th <= -Math.PI / 2) th += Math.PI;
+  /* how much of the strip it spans is land: near one for a solid shape, far
+     less for a scatter of islands */
+  const fill = A / (12 * Math.sqrt(l1 * l2));
+  if(Math.sqrt(l1 / l2) < 2.25 || fill < 0.45 || Math.abs(th) > LABEL_TILT * RAD) return null;
+  /* into the shape's own frame: u along it, v across */
+  const co = Math.cos(th), si = Math.sin(th);
+  const U = main.map(r => r.map(([x, y]) => [(x - cx) * co + (y - cy) * si, -(x - cx) * si + (y - cy) * co]));
+  let lo = Infinity, hi = -Infinity;
+  for(const r of U) for(const p of r){ if(p[0] < lo) lo = p[0]; if(p[0] > hi) hi = p[0]; }
+  const ua = lo + (hi - lo) * 0.12, ub = hi - (hi - lo) * 0.12;
+  const pts = [];
+  for(let i = 0; i < 9; i++){
+    const u = ua + (ub - ua) * i / 8, vs = [];
+    for(const r of U) for(let j = 0; j < r.length; j++){
+      const p = r[j], q = r[(j + 1) % r.length];
+      if((p[0] <= u) !== (q[0] <= u)) vs.push(p[1] + (u - p[0]) * (q[1] - p[1]) / (q[0] - p[0]));
     }
+    vs.sort((x, y) => x - y);
+    let best = 0, mid = null;
+    for(let j = 0; j + 1 < vs.length; j += 2) if(vs[j + 1] - vs[j] > best){ best = vs[j + 1] - vs[j]; mid = (vs[j] + vs[j + 1]) / 2; }
+    if(mid !== null) pts.push([u, mid]);
   }
-  e.tiltAt = at;
-  return (e.tilt = ang);
+  if(pts.length < 5) return null;
+  /* least squares: v = p + q u + r u^2, about the middle of the run */
+  const um = (ua + ub) / 2, H = (ub - ua) / 2;
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0;
+  for(const [u0, v] of pts){ const u = (u0 - um) / H;
+    s0++; s1 += u; s2 += u*u; s3 += u*u*u; s4 += u*u*u*u; t0 += v; t1 += v*u; t2 += v*u*u; }
+  const det3 = (a, b, c, d, e2, f, g, h, i) => a*(e2*i - f*h) - b*(d*i - f*g) + c*(d*h - e2*g);
+  const D = det3(s0, s1, s2, s1, s2, s3, s2, s3, s4);
+  if(!D) return null;
+  const P = det3(t0, s1, s2, t1, s2, s3, t2, s3, s4) / D;
+  let Q = det3(s0, t0, s2, s1, t1, s3, s2, t2, s4) / D;
+  let R = det3(s0, s1, t0, s1, s2, t1, s2, s3, t2) / D;
+  /* a gentle bend: the middle no more than a fourteenth of the length off the
+     straight line between the ends, and the whole within LABEL_TILT of level */
+  const sag = 2 * H / 14;
+  if(Math.abs(R) > sag) R = Math.sign(R) * sag;
+  /* and never quite straight: at least a fortieth, an arch if the shape
+     gives no lead - a ruled line is what makes a name look typed on */
+  if(Math.abs(R) < 2 * H / 40) R = (R < 0 ? -1 : 1) * 2 * H / 40;
+  /* and a name nearly level is set level - a few degrees off looks dropped */
+  const end = th + Math.atan2(Q, H);
+  if(Math.abs(end) < 12 * RAD) Q = Math.tan(-th) * H;
+  else if(Math.abs(end) > LABEL_TILT * RAD) Q = Math.tan(Math.sign(end) * LABEL_TILT * RAD - th) * H;
+  const toLL = (u, v) => {
+    const x = cx + u * co - v * si, y = cy + u * si + v * co, lat = latOfY(y);
+    return [wrapLon(lam0 + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat];
+  };
+  const vAt = w => P + Q * w + R * w * w;
+  /* the middle of the curve, where the name goes, has to be on the land - a
+     shape bent round like Norway's has its middle in Sweden */
+  const inside = (u, v) => { let n = 0;
+    for(const r of U) for(let j = 0, m = r.length - 1; j < r.length; m = j++){
+      const a = r[j], b = r[m];
+      if((a[1] > v) !== (b[1] > v) && u < (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]) + a[0]) n++;
+    }
+    return n % 2 === 1; };
+  for(const w of [-0.3, -0.15, 0, 0.15, 0.3]) if(!inside(um + w * H, vAt(w))) return null;
+  return (e.curve = [toLL(um - H, vAt(-1)), toLL(um, vAt(0)), toLL(um + H, vAt(1))]);
+}
+/* length of a quadratic curve, near enough */
+function bezLen(a, c, b){
+  let n = 0, px = a[0], py = a[1];
+  for(let i = 1; i <= 8; i++){
+    const t = i / 8, s = 1 - t;
+    const x = s*s*a[0] + 2*s*t*c[0] + t*t*b[0], y = s*s*a[1] + 2*s*t*c[1] + t*t*b[1];
+    n += Math.hypot(x - px, y - py); px = x; py = y;
+  }
+  return n;
 }
 /* a name's width on screen at the standard size, measured once in the face it
    is set in */
@@ -2769,29 +2855,43 @@ function declutter(){
        big, not four times. A city's name stays at the standard size. */
     const f = L.cap ? LABEL_PX
       : Math.round(2 * Math.min(20, Math.max(10, 6 + 1.1 * Math.sqrt(L.size * scale)))) / 2;
-    L.el.setAttribute('font-size', (f / scale).toFixed(4));
     const w = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
-    /* Tilted only once the place is long enough on screen for the name to
-       follow it - until then it is a speck, a scatter of islands, and a name
-       at an angle there just looks dropped. */
-    const tilt = L.angle && L.long * scale >= 0.7 * w ? L.angle : 0;
-    if(tilt !== L.tilt){
-      L.tilt = tilt;
-      if(tilt) L.el.setAttribute('transform', `rotate(${tilt} ${L.x.toFixed(1)} ${L.y.toFixed(1)})`);
-      else L.el.removeAttribute('transform');
+    /* Along its curve only once the place is long enough on screen for the
+       whole name to follow it - until then it is a speck, and the name sits
+       level. */
+    const curved = !!L.cel && L.blen * scale >= w * 1.15;
+    L.on = curved ? L.cel : L.el;
+    const other = curved ? L.el : L.cel;
+    if(other) other.style.display = 'none';
+    L.on.setAttribute('font-size', (f / scale).toFixed(4));
+    let x0, x1, y0, y1;
+    if(curved){
+      /* spread out along the place, as an atlas letters a long country - up to
+         half the curve, and never more than half a letter apart */
+      const gaps = Math.max(1, L.text.length - 1);
+      const extra = Math.max(0, Math.min(f * 0.5, (L.blen * scale * 0.5 - w) / gaps));
+      L.cel.style.letterSpacing = ((extra + f * 0.06) / scale).toFixed(4) + 'px';
+      const ww = w + extra * gaps;
+      /* the room it takes is the box round the stretch of curve it covers */
+      const [a, c, b] = L.bz, span = ww / (L.blen * scale) / 2;
+      x0 = y0 = Infinity; x1 = y1 = -Infinity;
+      for(let i = 0; i <= 6; i++){
+        const t = 0.5 - span + 2 * span * i / 6, s = 1 - t;
+        const x = (s*s*a[0] + 2*s*t*c[0] + t*t*b[0]) * scale, y = (s*s*a[1] + 2*s*t*c[1] + t*t*b[1]) * scale;
+        if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y;
+      }
+      x0 -= h / 2 + pad; x1 += h / 2 + pad; y0 -= h / 2; y1 += h / 2;
+    } else {
+      const cx = L.x * scale, cy = L.y * scale - (L.cap ? 1.7 * LABEL_PX : 0);
+      x0 = cx - w / 2 - pad; x1 = cx + w / 2 + pad; y0 = cy - h / 2; y1 = cy + h / 2;
     }
-    /* a tilted name takes the room of the upright box round it */
-    const rad = tilt * RAD, cs = Math.abs(Math.cos(rad)), sn = Math.abs(Math.sin(rad));
-    const bw = w * cs + h * sn, bh = w * sn + h * cs;
-    const cx = L.x * scale, cy = L.y * scale - (L.cap ? 1.7 * LABEL_PX : 0);
-    const x0 = cx - bw / 2 - pad, x1 = cx + bw / 2 + pad, y0 = cy - bh / 2, y1 = cy + bh / 2;
     const i0 = Math.floor(x0 / cell), i1 = Math.floor(x1 / cell), j0 = Math.floor(y0 / cell), j1 = Math.floor(y1 / cell);
     let clash = false;
     for(let i = i0; i <= i1 && !clash; i++) for(let j = j0; j <= j1 && !clash; j++){
       const bucket = grid.get(key(i, j));
       if(bucket) for(const r of bucket) if(x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]){ clash = true; break; }
     }
-    L.el.style.display = clash ? 'none' : '';
+    L.on.style.display = clash ? 'none' : '';
     /* A name left out still keeps its spot from smaller ones: with Italy's
        crowded out, Monaco's fitted the gap, which put the smallest name on
        the map where the bigger one should be. */
