@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v226</span>
+      <span id="build" class="caps">build 23 dec · v227</span>
     </div>
   </div>
 </div>
@@ -1147,8 +1147,14 @@ function snapshot(){
                          list:S.list, times:S.times, hailed:S.hailed,
                          sent:S.sent, opened:S.opened, deck:S.deck, claimed:S.claimed});
 }
+/* ?allnamed - or ?allnamed=capitals, =states, any game - opens that game with
+   every place already named, to look over the map as it ends up: the names on
+   it, where they sit, which give way. Nothing of it is kept or sent, so your own
+   game and the board are left as they were. */
+const ALLNAMED = (location.search.match(/[?&]allnamed(?:=([a-z]+))?/) || [])[0] !== undefined
+  ? ((location.search.match(/[?&]allnamed=([a-z]+)/) || [])[1] || 'world') : null;
 function save(){
-  if(!store) return;
+  if(!store || ALLNAMED) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(()=>{ try{ store.setItem(KEY, snapshot()); }catch(e){} }, 250);
 }
@@ -5387,7 +5393,7 @@ function renderTally(){
    And only from the game's own address. A preview build, a copy opened off
    disk and a fork all point at the same worker, and none of them are people
    playing - counting them would be counting ourselves. */
-let statsOn = BOARD_HOME.includes(location.hostname);
+let statsOn = BOARD_HOME.includes(location.hostname) && !ALLNAMED;
 function reportPicks(){
   if(!statsOn || !BOARD_URL || S.scope !== 'all') return;
   /* the same division as the board: a place that is hard to recall and a place
@@ -6109,9 +6115,18 @@ if(linked) startGame(linked.mode, linked.scope, linked.cont);
 else syncHash();
 window.addEventListener('pagehide', ()=>{
   clearTimeout(saveTimer);
+  if(ALLNAMED) return;
   reportPicks();                // sendBeacon outlives the page; a fetch would not
   try{ store && store.setItem(KEY, snapshot()); }catch(e){}
 });
+if(ALLNAMED && MODES.includes(ALLNAMED)){
+  startGame(ALLNAMED, 'all');
+  let n = 1;
+  for(const e of targets()) S.ans[e.code] = {given:e.name, ok:true, told:false, n:n++};
+  S.sel = null; closeAsk(); hideTip(); render();
+  $('#sheet').classList.remove('on');
+  showToast('Every place named, to look at the map - none of it is saved.', 4000);
+}
 
 /* ============ offline ============
    The page is the whole game, so once it is cached there is nothing else to
