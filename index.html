@@ -345,6 +345,8 @@ svg#map.dragging{cursor:grabbing}
   text-anchor:middle;dominant-baseline:middle;letter-spacing:.06em;opacity:.8;
 }
 #labels.hide{display:none}
+/* the biggest places in spaced capitals, as an atlas letters a continent */
+#labels text.big{letter-spacing:.16em}
 path.c{fill:var(--land);stroke:var(--coast);stroke-width:.6;stroke-opacity:.55;vector-effect:non-scaling-stroke}
 path.c.play{cursor:pointer}
 path.c.out{fill:var(--land-out);stroke:#B4B8AF;pointer-events:none}
@@ -998,7 +1000,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v227</span>
+      <span id="build" class="caps">build 23 dec · v228</span>
     </div>
   </div>
 </div>
@@ -2642,7 +2644,8 @@ function drawLabels(){
   const frag = document.createDocumentFragment();
   want.forEach(e=>{
     const t = document.createElementNS(NS,'text');
-    const q = e.cll ? project(e.cll[0], e.cll[1]) : e.c;
+    const tilt = e.isCap ? 0 : labelAngle(e);
+    const q = tilt ? project(e.tiltAt0[0], e.tiltAt0[1]) : e.cll ? project(e.cll[0], e.cll[1]) : e.c;
     t.setAttribute('x', q[0].toFixed(1)); t.setAttribute('y', q[1].toFixed(1));
     /* a city name would sit on top of its own dot, so lift it clear - in em, so
        it holds its distance as the label font is rescaled on every zoom */
@@ -2650,7 +2653,8 @@ function drawLabels(){
     const text = e.name.length > 18 ? e.name.slice(0,17) + '\u2026' : e.name;
     t.textContent = text;
     frag.appendChild(t);
-    labelList.push({el: t, x: q[0], y: q[1], cap: !!e.isCap, w: labelWidth(text), pri: labelWeight(e)});
+    labelList.push({el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e),
+                    size: labelSpan(e), angle: tilt, long: e.tiltLen || 0, tilt: 0, big: null});
   });
   /* the bigger the place, the first claim on the room for its name */
   labelList.sort((p, q) => q.pri - p.pri);
@@ -2666,16 +2670,85 @@ function labelWeight(e){
   if(of && of.b) return (of.b[2] - of.b[0]) * (of.b[3] - of.b[1]);
   return 0;
 }
-/* a name's width on screen, measured once in the face it is set in */
+/* How big a place is across, in board units - what its name is sized by. A
+   city's name is not: it is the city being named, at one size. */
+function labelSpan(e){
+  if(e.isCap) return 0;
+  if(e.px) return Math.sqrt(e.px);
+  if(e.b) return Math.sqrt((e.b[2] - e.b[0]) * (e.b[3] - e.b[1]));
+  return 0;
+}
+/* The way a long, thin place runs, so its name can run the same way - Italy,
+   Japan, Cuba. Taken from the shape as it is drawn: the axis its area spreads
+   furthest along (the outline's second moments, its main pieces counted - not
+   Alaska, which swung the United States round to 34 degrees), and only
+   when it is clearly longer one way than the other and within LABEL_TILT of
+   level - steeper than that, a name has to be read with the head on one side,
+   so it stays level. As the map turns, shapes away from the middle lean, so it
+   is worked out again for each ten degrees of turn. */
+const LABEL_TILT = 45;
+function labelAngle(e){
+  if(!e.rings) return 0;
+  const at = Math.round(lam0 / 10);
+  if(e.tiltAt === at) return e.tilt;
+  /* unrolled round the place's own meridian, so one across the date line
+     (Fiji) stays in one piece, then set where it sits from the centre */
+  const own = e.cll ? e.cll[0] : lam0, off = wrapLon(own - lam0);
+  const parts = e.rings.map(r => {
+    let a = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    for(let j = 0; j < r.length; j++){
+      const p0 = r[j], p1 = r[(j + 1) % r.length];
+      const x0 = wx(wrapLon(p0[0] - own) + off, p0[1]), y0 = wy(p0[1]);
+      const x1 = wx(wrapLon(p1[0] - own) + off, p1[1]), y1 = wy(p1[1]);
+      const c = x0 * y1 - x1 * y0;
+      a += c; sx += (x0 + x1) * c; sy += (y0 + y1) * c;
+      sxx += (x0*x0 + x0*x1 + x1*x1) * c; syy += (y0*y0 + y0*y1 + y1*y1) * c;
+      sxy += (x0*y1 + 2*x0*y0 + 2*x1*y1 + x1*y0) * c;
+    }
+    const g = a < 0 ? -1 : 1;
+    return [g*a/2, g*sx/6, g*sy/6, g*sxx/12, g*syy/12, g*sxy/24];
+  });
+  const most = Math.max(0, ...parts.map(q => q[0]));
+  const whole = parts.reduce((t, q) => t + q[0], 0);
+  let A = 0, Sx = 0, Sy = 0, Sxx = 0, Syy = 0, Sxy = 0;
+  for(const q of parts) if(q[0] >= most * 0.25){ A += q[0]; Sx += q[1]; Sy += q[2]; Sxx += q[3]; Syy += q[4]; Sxy += q[5]; }
+  let ang = 0;
+  if(A > 0 && A >= whole * 0.6){
+    const cx = Sx / A, cy = Sy / A;
+    const m20 = Sxx / A - cx*cx, m02 = Syy / A - cy*cy, m11 = Sxy / A - cx*cy;
+    const half = (m20 + m02) / 2, d = Math.sqrt(((m20 - m02) / 2) ** 2 + m11 * m11);
+    const l1 = half + d, l2 = Math.max(1e-12, half - d);
+    let t = 0.5 * Math.atan2(2 * m11, m20 - m02) * 180 / Math.PI;    // screen degrees, y down
+    if(t > 90) t -= 180; if(t <= -90) t += 180;
+    e.tiltLong = Math.sqrt(l1 / l2); e.tiltRaw = t;
+    e.tiltLen = Math.sqrt(12 * l1);           // its length, were it a strip
+    /* how much of that strip is land: near one for a solid shape, far less for
+       a scatter of islands strung along a line, whose name is better level */
+    e.tiltFill = A / (12 * Math.sqrt(l1 * l2));
+    if(e.tiltLong >= 2.25 && e.tiltFill >= 0.45 && Math.abs(t) >= 15 && Math.abs(t) <= LABEL_TILT){
+      ang = Math.round(t);
+      /* and a tilted name goes through the middle of the shape, along it -
+         Italy's usual spot is up by the Alps, where a slanted name runs off */
+      const lat = latOfY(cy);
+      e.tiltAt0 = [wrapLon(lam0 + (cx - 1000) / (PS * RAD * nl(lat * RAD))), lat];
+    }
+  }
+  e.tiltAt = at;
+  return (e.tilt = ang);
+}
+/* a name's width on screen at the standard size, measured once in the face it
+   is set in; the big ones are set in spaced capitals */
 const labelWidths = new Map();
 let labelCtx = null;
-function labelWidth(text){
-  let w = labelWidths.get(text);
+function labelWidth(text, big){
+  const key = (big ? '^' : '') + text;
+  let w = labelWidths.get(key);
   if(w) return w;
   if(!labelCtx){ labelCtx = document.createElement('canvas').getContext('2d'); }
   labelCtx.font = `${LABEL_PX}px 'Faculty Glyphic', 'Helvetica Neue', sans-serif`;
-  w = labelCtx.measureText(text).width + text.length * LABEL_PX * 0.06;   // the letter-spacing
-  labelWidths.set(text, w);
+  const t = big ? text.toUpperCase() : text;
+  w = labelCtx.measureText(t).width + t.length * LABEL_PX * (big ? 0.16 : 0.06);   // the letter-spacing
+  labelWidths.set(key, w);
   return w;
 }
 /* measured before the face had loaded, the widths were the fallback's */
@@ -2690,12 +2763,35 @@ function declutter(){
   if(!labelList.length) return;
   const scale = k * unitPx();
   if(!(scale > 0)) return;
-  const h = LABEL_PX * 1.2, pad = 3, cell = 80;
+  const pad = 3, cell = 80;
   const grid = new Map();
   const key = (i, j) => i * 100003 + j;
   for(const L of labelList){
+    /* Sized by how big the place is on screen now - ten pixels for the
+       smallest, up to twenty for the biggest, growing as you zoom in on it, by
+       the square root, so a country four times as wide gets a name twice as
+       big, not four times. The biggest in spaced capitals. A city's name stays
+       at the standard size. */
+    const f = L.cap ? LABEL_PX
+      : Math.round(2 * Math.min(20, Math.max(10, 6 + 1.1 * Math.sqrt(L.size * scale)))) / 2;
+    const big = f >= 16;
+    if(big !== L.big){ L.big = big; L.el.classList.toggle('big', big); L.el.textContent = big ? L.text.toUpperCase() : L.text; }
+    L.el.setAttribute('font-size', (f / scale).toFixed(4));
+    const w = labelWidth(L.text, big) * f / LABEL_PX, h = f * 1.2;
+    /* Tilted only once the place is long enough on screen for the name to
+       follow it - until then it is a speck, a scatter of islands, and a name
+       at an angle there just looks dropped. */
+    const tilt = L.angle && L.long * scale >= 0.7 * w ? L.angle : 0;
+    if(tilt !== L.tilt){
+      L.tilt = tilt;
+      if(tilt) L.el.setAttribute('transform', `rotate(${tilt} ${L.x.toFixed(1)} ${L.y.toFixed(1)})`);
+      else L.el.removeAttribute('transform');
+    }
+    /* a tilted name takes the room of the upright box round it */
+    const rad = tilt * RAD, cs = Math.abs(Math.cos(rad)), sn = Math.abs(Math.sin(rad));
+    const bw = w * cs + h * sn, bh = w * sn + h * cs;
     const cx = L.x * scale, cy = L.y * scale - (L.cap ? 1.7 * LABEL_PX : 0);
-    const x0 = cx - L.w / 2 - pad, x1 = cx + L.w / 2 + pad, y0 = cy - h / 2, y1 = cy + h / 2;
+    const x0 = cx - bw / 2 - pad, x1 = cx + bw / 2 + pad, y0 = cy - bh / 2, y1 = cy + bh / 2;
     const i0 = Math.floor(x0 / cell), i1 = Math.floor(x1 / cell), j0 = Math.floor(y0 / cell), j1 = Math.floor(y1 / cell);
     let clash = false;
     for(let i = i0; i <= i1 && !clash; i++) for(let j = j0; j <= j1 && !clash; j++){
