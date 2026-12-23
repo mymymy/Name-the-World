@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v230</span>
+      <span id="build" class="caps">build 23 dec · v231</span>
     </div>
   </div>
 </div>
@@ -2655,9 +2655,20 @@ function drawLabels(){
     const L = {el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
     /* a long, thin place gets a second copy of its name, set along a gentle
        curve through the middle of it - used whenever it fits */
-    const cv = e.isCap ? null : labelCurve(e);
+    let cv = e.isCap ? null : labelCurve(e);
+    /* all three points on the same side of the map's edge - a place cut by it
+       (Russia, with the map turned to the Americas) would have its curve run
+       from one edge to the other, and its name upside down across the middle */
+    const dm = cv ? wrapLon(cv[1][0] - lam0) : 0;
+    const ds = cv ? cv.map(p => dm + wrapLon(p[0] - cv[1][0])) : [];
+    if(cv && ds.some(d => Math.abs(d) > 180)) cv = null;
+    const pts = cv && cv.map((p, i) => [wx(ds[i], p[1]), wy(p[1])]);
+    /* and still reading left to right, not too steep, where the map's edge
+       has sheared the shape round since it was worked out */
+    if(cv && !(pts[2][0] > pts[0][0] &&
+       Math.abs(Math.atan2(pts[2][1] - pts[0][1], pts[2][0] - pts[0][0])) <= (LABEL_TILT + 5) * RAD)) cv = null;
     if(cv){
-      const [a, m, b] = cv.map(p => project(p[0], p[1]));
+      const [a, m, b] = pts;
       const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
       const id = 'lp-' + e.code.replace(/[^A-Za-z0-9_-]/g, '_');
       const path = document.createElementNS(NS, 'path');
@@ -2759,24 +2770,27 @@ function labelCurve(e){
   let lo = Infinity, hi = -Infinity;
   for(const r of U) for(const p of r){ if(p[0] < lo) lo = p[0]; if(p[0] > hi) hi = p[0]; }
   const ua = lo + (hi - lo) * 0.12, ub = hi - (hi - lo) * 0.12;
+  /* cut across in thin slices end to end, and at each the middle of all the
+     land there, weighted by how much land - so the curve is the bend of the
+     whole shape, as the eye takes it, not of one stretch of it */
   const pts = [];
-  for(let i = 0; i < 9; i++){
-    const u = ua + (ub - ua) * i / 8, vs = [];
+  for(let i = 0; i < 24; i++){
+    const u = lo + (hi - lo) * (i + 0.5) / 24, vs = [];
     for(const r of U) for(let j = 0; j < r.length; j++){
       const p = r[j], q = r[(j + 1) % r.length];
       if((p[0] <= u) !== (q[0] <= u)) vs.push(p[1] + (u - p[0]) * (q[1] - p[1]) / (q[0] - p[0]));
     }
     vs.sort((x, y) => x - y);
-    let best = 0, mid = null;
-    for(let j = 0; j + 1 < vs.length; j += 2) if(vs[j + 1] - vs[j] > best){ best = vs[j + 1] - vs[j]; mid = (vs[j] + vs[j + 1]) / 2; }
-    if(mid !== null) pts.push([u, mid]);
+    let len = 0, mv = 0;
+    for(let j = 0; j + 1 < vs.length; j += 2){ const l = vs[j + 1] - vs[j]; len += l; mv += l * (vs[j] + vs[j + 1]) / 2; }
+    if(len > 0) pts.push([u, mv / len, len]);
   }
-  if(pts.length < 5) return null;
+  if(pts.length < 8) return null;
   /* least squares: v = p + q u + r u^2, about the middle of the run */
   const um = (ua + ub) / 2, H = (ub - ua) / 2;
   let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0;
-  for(const [u0, v] of pts){ const u = (u0 - um) / H;
-    s0++; s1 += u; s2 += u*u; s3 += u*u*u; s4 += u*u*u*u; t0 += v; t1 += v*u; t2 += v*u*u; }
+  for(const [u0, v, wt] of pts){ const u = (u0 - um) / H;
+    s0 += wt; s1 += wt*u; s2 += wt*u*u; s3 += wt*u*u*u; s4 += wt*u*u*u*u; t0 += wt*v; t1 += wt*v*u; t2 += wt*v*u*u; }
   const det3 = (a, b, c, d, e2, f, g, h, i) => a*(e2*i - f*h) - b*(d*i - f*g) + c*(d*h - e2*g);
   const D = det3(s0, s1, s2, s1, s2, s3, s2, s3, s4);
   if(!D) return null;
