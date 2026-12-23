@@ -665,7 +665,10 @@ circle.dot.sel{stroke:var(--live);stroke-width:2.4}
 #sheet{position:fixed;inset:0;background:rgba(34,40,43,.45);display:none;align-items:center;justify-content:center;padding:18px;z-index:62}
 #sheet.on{display:flex}
 #sheetbox{background:var(--panel);border:1px solid var(--ink);border-radius:8px;overflow:hidden;
-  max-width:420px;width:100%;max-height:82vh;display:flex;flex-direction:column}
+  /* as tall as the room inside the shade allows - 82vh was measured by Chrome on
+     iPhone against the screen behind its toolbars too, and the box ran off the
+     top and the bottom of what could be seen */
+  max-width:420px;width:100%;max-height:100%;display:flex;flex-direction:column}
 /* Centred, and down to two things: what you named and how long it took.
 
    In that order, and with the score the larger of the two, because that is the
@@ -995,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 21 dec · v224</span>
+      <span id="build" class="caps">build 23 dec · v225</span>
     </div>
   </div>
 </div>
@@ -1142,7 +1145,7 @@ function snapshot(){
   return JSON.stringify({v:1, ans:S.ans, mode:S.mode, playing:S.playing,
                          scope:S.scope, continent:S.continent, pick:S.pick, round:S.round,
                          list:S.list, times:S.times, hailed:S.hailed,
-                         sent:S.sent, opened:S.opened, deck:S.deck});
+                         sent:S.sent, opened:S.opened, deck:S.deck, claimed:S.claimed});
 }
 function save(){
   if(!store) return;
@@ -1175,6 +1178,7 @@ function restore(){
   if(CONTINENTS.includes(o.continent)) S.continent = o.continent;
   if(Array.isArray(o.pick)) S.pick = o.pick.filter(c=>BY_CODE[c]);
   if(Array.isArray(o.deck)) S.deck = o.deck.filter(c=>BY_CODE[c]);
+  if(o.claimed && typeof o.claimed === 'object') S.claimed = o.claimed;
   if(typeof o.round === 'number') S.round = o.round;
   if(S.scope === 'random' && !S.pick.length) S.scope = 'all';
   return Object.keys(ans).length > 0;
@@ -2617,15 +2621,18 @@ function buildMap(){
 
 /* names printed on the map, for places already settled */
 const LABEL_AT = 2.2;
+const LABEL_PX = 11.5;                 // on screen, whatever the zoom
+let labelList = [];
 function drawLabels(){
   const on = k >= LABEL_AT;
   layerLabels.classList.toggle('hide', !on);
-  if(!on){ layerLabels.textContent = ''; return; }
+  if(!on){ layerLabels.textContent = ''; labelList = []; return; }
   const want = targets().filter(e=>{
     const a = S.ans[e.code];
     return a && (a.ok || a.told) && (e.c || e.cll);
   });
   layerLabels.textContent = '';
+  labelList = [];
   const frag = document.createDocumentFragment();
   want.forEach(e=>{
     const t = document.createElementNS(NS,'text');
@@ -2634,11 +2641,72 @@ function drawLabels(){
     /* a city name would sit on top of its own dot, so lift it clear - in em, so
        it holds its distance as the label font is rescaled on every zoom */
     if(e.isCap) t.setAttribute('dy', '-1.7em');
-    t.textContent = e.name.length > 18 ? e.name.slice(0,17) + '\u2026' : e.name;
+    const text = e.name.length > 18 ? e.name.slice(0,17) + '\u2026' : e.name;
+    t.textContent = text;
     frag.appendChild(t);
+    labelList.push({el: t, x: q[0], y: q[1], cap: !!e.isCap, w: labelWidth(text), pri: labelWeight(e)});
   });
+  /* the bigger the place, the first claim on the room for its name */
+  labelList.sort((p, q) => q.pri - p.pri);
   layerLabels.appendChild(frag);
   sizeLabels();
+  declutter();
+}
+/* How much a place's name matters when there is not room for every one: its
+   size - a country's area, a county's box - and for a city, its country's. */
+function labelWeight(e){
+  const of = e.isCap && e.iso ? BY_CODE[e.iso] : e;
+  if(of && of.px) return of.px;
+  if(of && of.b) return (of.b[2] - of.b[0]) * (of.b[3] - of.b[1]);
+  return 0;
+}
+/* a name's width on screen, measured once in the face it is set in */
+const labelWidths = new Map();
+let labelCtx = null;
+function labelWidth(text){
+  let w = labelWidths.get(text);
+  if(w) return w;
+  if(!labelCtx){ labelCtx = document.createElement('canvas').getContext('2d'); }
+  labelCtx.font = `${LABEL_PX}px 'Faculty Glyphic', 'Helvetica Neue', sans-serif`;
+  w = labelCtx.measureText(text).width + text.length * LABEL_PX * 0.06;   // the letter-spacing
+  labelWidths.set(text, w);
+  return w;
+}
+/* measured before the face had loaded, the widths were the fallback's */
+if(document.fonts) document.fonts.addEventListener('loadingdone', ()=>{ labelWidths.clear(); if(labelList.length) drawLabels(); });
+/* Names on top of names are no use to anyone - Europe at the opening zoom was
+   a smudge of a dozen of them. So they are laid down biggest place first, and
+   a name that would land on one already down is left out, until zooming in
+   spreads them far enough apart for it to fit - and keeps smaller names out of
+   the spot it would have had. Worked out on screen, on every
+   turn and every zoom, as the room changes. */
+function declutter(){
+  if(!labelList.length) return;
+  const scale = k * unitPx();
+  if(!(scale > 0)) return;
+  const h = LABEL_PX * 1.2, pad = 3, cell = 80;
+  const grid = new Map();
+  const key = (i, j) => i * 100003 + j;
+  for(const L of labelList){
+    const cx = L.x * scale, cy = L.y * scale - (L.cap ? 1.7 * LABEL_PX : 0);
+    const x0 = cx - L.w / 2 - pad, x1 = cx + L.w / 2 + pad, y0 = cy - h / 2, y1 = cy + h / 2;
+    const i0 = Math.floor(x0 / cell), i1 = Math.floor(x1 / cell), j0 = Math.floor(y0 / cell), j1 = Math.floor(y1 / cell);
+    let clash = false;
+    for(let i = i0; i <= i1 && !clash; i++) for(let j = j0; j <= j1 && !clash; j++){
+      const bucket = grid.get(key(i, j));
+      if(bucket) for(const r of bucket) if(x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]){ clash = true; break; }
+    }
+    L.el.style.display = clash ? 'none' : '';
+    /* A name left out still keeps its spot from smaller ones: with Italy's
+       crowded out, Monaco's fitted the gap, which put the smallest name on
+       the map where the bigger one should be. */
+    const box = [x0, y0, x1, y1];
+    for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
+      const kk = key(i, j); let bucket = grid.get(kk);
+      if(!bucket) grid.set(kk, bucket = []);
+      bucket.push(box);
+    }
+  }
 }
 let unitCache = 0;
 function unitPx(){
@@ -3078,6 +3146,7 @@ function applyView(){
   scene.setAttribute('transform', `translate(${x.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(4)})`);
   sizeDots();
   sizeLabels();
+  declutter();
   placeZoom();
   syncZoomKeys();
   paintReach();
@@ -5441,12 +5510,37 @@ function openSheet(){
 }
 /* ============ claiming a run ============ */
 let claiming = null;
+/* The run already on the board is not offered again. Closing the result and
+   opening it once more asked for the name a second time, under a line saying
+   where the run would come - when it was already there. Known by its board,
+   score and time. */
+function claimedRun(key, score, ms){
+  const c = S.claimed && S.claimed[key];
+  return c && c.s === score && Math.abs(c.ms - ms) < 1500 ? c : null;
+}
 function openClaim(key, score, total, ms){
   claiming = {g:key, s:score, t:total, ms};
   const form = $('#claim'), note = $('#claimnote');
   /* a round of ten is a different ten every time, so there is nothing to rank */
   form.hidden = S.scope === 'random';
   note.textContent = '';
+  const done = claimedRun(key, score, ms);
+  if(done){
+    claiming = null;
+    $('#claimrow').style.display = 'none';
+    $('#claimwhere').textContent = '';
+    $('#claimrank').textContent = '';
+    /* only said to be on the board if the board took it */
+    if(done.shared === false){
+      $('#claim label').textContent = 'Saved on this device';
+      note.textContent = `As ${done.n} \u2014 the leaderboard could not be reached at the time.`;
+      return;
+    }
+    $('#claim label').textContent = 'On the leaderboard';
+    note.textContent = `Added as ${done.n}.`;
+    standing(key, score, ms, done.n);
+    return;
+  }
   $('#claimgo').disabled = false;
   $('#claimrow').style.display = '';
   $('#claimname').value = askedName();
@@ -5467,13 +5561,19 @@ function openClaim(key, score, total, ms){
    and a board with two runs on it makes everybody first, which is worse than
    saying nothing. So the line waits for the board to be reachable and to have
    a few runs on it, and is simply absent until then. */
-async function standing(key, score, ms){
+async function standing(key, score, ms, added){
   const where = $('#claimrank');
   where.textContent = '';
   const mine = claiming;
   try{
     const {rows, shared} = await Board.list(key);
     if(claiming !== mine || !shared || rows.length < 3) return;
+    if(added){
+      const n = rows.filter(r=>r.s > score || (r.s === score && r.ms < ms)).length + 1;
+      const th = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({1:'st', 2:'nd', 3:'rd'})[n % 10] || 'th';
+      $('#claimnote').textContent = `Added as ${added} \u2014 ${n}${th} on the leaderboard.`;
+      return;
+    }
     const better = rows.filter(r=>r.s > score || (r.s === score && r.ms < ms)).length;
     const n = better + 1;
     const th = n % 100 >= 11 && n % 100 <= 13 ? 'th'
@@ -5529,6 +5629,12 @@ $('#claim').addEventListener('submit', async ev=>{
   $('#claimnote').textContent = 'Saving…';
   const sent = {...claiming, n:name, at:Date.now()};
   const res = await Board.add(sent);
+  /* kept, so the result opened again says so rather than asking again */
+  if(res.status !== 400){
+    S.claimed = S.claimed || {};
+    S.claimed[sent.g] = {n:name, s:sent.s, ms:sent.ms, shared:!!res.shared};
+    save();
+  }
   const note = $('#claimnote');
   if(res.shared && res.kept === false && res.best)
     note.textContent = `Added — though your best there is still ` +
