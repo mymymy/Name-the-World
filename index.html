@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v231</span>
+      <span id="build" class="caps">build 23 dec · v232</span>
     </div>
   </div>
 </div>
@@ -2716,9 +2716,8 @@ function labelSpan(e){
    gentle curve through the middle of the shape, as an atlas letters it.
    Worked out from the shape as it is drawn. First the axis it is longest
    along (the outline's second moments, its main pieces counted - not
-   Alaska, which swung the United States round). Then its middle line: the
-   shape cut across at nine points along that axis, the middle of the widest
-   stretch of land at each, and a smooth curve fitted through them, held to a
+   Alaska, which swung the United States round). Then its spine, down the
+   middle between its coasts, and a smooth curve fitted to that, held to a
    gentle bend. Only for a place clearly longer one way than the other, of
    mostly solid land (not islands strung along a line), and running within
    LABEL_TILT of level - steeper, a name is read with the head on one side, so
@@ -2767,62 +2766,131 @@ function labelCurve(e){
   /* into the shape's own frame: u along it, v across */
   const co = Math.cos(th), si = Math.sin(th);
   const U = main.map(r => r.map(([x, y]) => [(x - cx) * co + (y - cy) * si, -(x - cx) * si + (y - cy) * co]));
-  let lo = Infinity, hi = -Infinity;
-  for(const r of U) for(const p of r){ if(p[0] < lo) lo = p[0]; if(p[0] > hi) hi = p[0]; }
-  const ua = lo + (hi - lo) * 0.12, ub = hi - (hi - lo) * 0.12;
-  /* cut across in thin slices end to end, and at each the middle of all the
-     land there, weighted by how much land - so the curve is the bend of the
-     whole shape, as the eye takes it, not of one stretch of it */
-  const pts = [];
-  for(let i = 0; i < 24; i++){
-    const u = lo + (hi - lo) * (i + 0.5) / 24, vs = [];
+  let lo = Infinity, hi = -Infinity, vlo = Infinity, vhi = -Infinity;
+  for(const r of U) for(const p of r){
+    if(p[0] < lo) lo = p[0]; if(p[0] > hi) hi = p[0]; if(p[1] < vlo) vlo = p[1]; if(p[1] > vhi) vhi = p[1]; }
+  /* Its spine - the line down the middle between one coast and the other, as
+     the eye draws it. The shape is laid on a fine grid, each square given its
+     distance from the coast, and the spine is the route from one end to the
+     other that keeps as far from the coast as it can: down the body of Mexico
+     between the Pacific and the Gulf, not off along Baja. (Water can be
+     crossed, at a price, for a place in pieces like New Zealand.) */
+  const N = 120, cs = (hi - lo) / N, M = Math.ceil((vhi - vlo) / cs) + 3, GW = N + 2;
+  const land = new Uint8Array(GW * M);
+  for(let i = 0; i < N; i++){
+    const u = lo + (i + 0.5) * cs, vs = [];
     for(const r of U) for(let j = 0; j < r.length; j++){
       const p = r[j], q = r[(j + 1) % r.length];
       if((p[0] <= u) !== (q[0] <= u)) vs.push(p[1] + (u - p[0]) * (q[1] - p[1]) / (q[0] - p[0]));
     }
     vs.sort((x, y) => x - y);
-    let len = 0, mv = 0;
-    for(let j = 0; j + 1 < vs.length; j += 2){ const l = vs[j + 1] - vs[j]; len += l; mv += l * (vs[j] + vs[j + 1]) / 2; }
-    if(len > 0) pts.push([u, mv / len, len]);
-  }
-  if(pts.length < 8) return null;
-  /* least squares: v = p + q u + r u^2, about the middle of the run */
-  const um = (ua + ub) / 2, H = (ub - ua) / 2;
-  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0;
-  for(const [u0, v, wt] of pts){ const u = (u0 - um) / H;
-    s0 += wt; s1 += wt*u; s2 += wt*u*u; s3 += wt*u*u*u; s4 += wt*u*u*u*u; t0 += wt*v; t1 += wt*v*u; t2 += wt*v*u*u; }
-  const det3 = (a, b, c, d, e2, f, g, h, i) => a*(e2*i - f*h) - b*(d*i - f*g) + c*(d*h - e2*g);
-  const D = det3(s0, s1, s2, s1, s2, s3, s2, s3, s4);
-  if(!D) return null;
-  const P = det3(t0, s1, s2, t1, s2, s3, t2, s3, s4) / D;
-  let Q = det3(s0, t0, s2, s1, t1, s3, s2, t2, s4) / D;
-  let R = det3(s0, s1, t0, s1, s2, t1, s2, s3, t2) / D;
-  /* a gentle bend: the middle no more than a fourteenth of the length off the
-     straight line between the ends, and the whole within LABEL_TILT of level */
-  const sag = 2 * H / 14;
-  if(Math.abs(R) > sag) R = Math.sign(R) * sag;
-  /* and never quite straight: at least a fortieth, an arch if the shape
-     gives no lead - a ruled line is what makes a name look typed on */
-  if(Math.abs(R) < 2 * H / 40) R = (R < 0 ? -1 : 1) * 2 * H / 40;
-  /* and a name nearly level is set level - a few degrees off looks dropped */
-  const end = th + Math.atan2(Q, H);
-  if(Math.abs(end) < 12 * RAD) Q = Math.tan(-th) * H;
-  else if(Math.abs(end) > LABEL_TILT * RAD) Q = Math.tan(Math.sign(end) * LABEL_TILT * RAD - th) * H;
-  const toLL = (u, v) => {
-    const x = cx + u * co - v * si, y = cy + u * si + v * co, lat = latOfY(y);
-    return [wrapLon(lam0 + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat];
-  };
-  const vAt = w => P + Q * w + R * w * w;
-  /* the middle of the curve, where the name goes, has to be on the land - a
-     shape bent round like Norway's has its middle in Sweden */
-  const inside = (u, v) => { let n = 0;
-    for(const r of U) for(let j = 0, m = r.length - 1; j < r.length; m = j++){
-      const a = r[j], b = r[m];
-      if((a[1] > v) !== (b[1] > v) && u < (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]) + a[0]) n++;
+    for(let j = 0; j + 1 < vs.length; j += 2){
+      const j0 = Math.ceil((vs[j] - vlo) / cs - 0.5) + 1, j1 = Math.floor((vs[j + 1] - vlo) / cs - 0.5) + 1;
+      for(let jj = Math.max(1, j0); jj <= Math.min(M - 2, j1); jj++) land[jj * GW + i + 1] = 1;
     }
-    return n % 2 === 1; };
-  for(const w of [-0.3, -0.15, 0, 0.15, 0.3]) if(!inside(um + w * H, vAt(w))) return null;
-  return (e.curve = [toLL(um - H, vAt(-1)), toLL(um, vAt(0)), toLL(um + H, vAt(1))]);
+  }
+  const dist = new Float32Array(GW * M);
+  for(let n = 0; n < dist.length; n++) dist[n] = land[n] ? 1e9 : 0;
+  const S2 = Math.SQRT2;
+  for(let j = 1; j < M - 1; j++) for(let i = 1; i < GW - 1; i++){ const n = j * GW + i; if(!land[n]) continue;
+    dist[n] = Math.min(dist[n], dist[n - 1] + 1, dist[n - GW] + 1, dist[n - GW - 1] + S2, dist[n - GW + 1] + S2); }
+  for(let j = M - 2; j >= 1; j--) for(let i = GW - 2; i >= 1; i--){ const n = j * GW + i; if(!land[n]) continue;
+    dist[n] = Math.min(dist[n], dist[n + 1] + 1, dist[n + GW] + 1, dist[n + GW + 1] + S2, dist[n + GW - 1] + S2); }
+  let from = -1, to = -1;
+  for(let i = 1; i < GW - 1 && from < 0; i++) for(let j = 1; j < M - 1; j++) if(land[j * GW + i]){ from = j * GW + i; break; }
+  for(let i = GW - 2; i >= 1 && to < 0; i--) for(let j = 1; j < M - 1; j++) if(land[j * GW + i]){ to = j * GW + i; break; }
+  if(from < 0 || to < 0) return null;
+  const cost = new Float64Array(GW * M).fill(Infinity), prev = new Int32Array(GW * M).fill(-1);
+  const heap = [[0, from]]; cost[from] = 0;
+  const STEPS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, S2], [1, -1, S2], [-1, 1, S2], [-1, -1, S2]];
+  while(heap.length){
+    let top = heap[0]; const last = heap.pop();
+    if(heap.length){ heap[0] = last; let k2 = 0;
+      for(;;){ const l = 2 * k2 + 1, r = l + 1; let m = k2;
+        if(l < heap.length && heap[l][0] < heap[m][0]) m = l; if(r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if(m === k2) break; [heap[m], heap[k2]] = [heap[k2], heap[m]]; k2 = m; } }
+    const [c0, n] = top;
+    if(c0 > cost[n]) continue;
+    if(n === to) break;
+    const i = n % GW, j = (n - i) / GW;
+    for(const [di, dj, st] of STEPS){
+      const i2 = i + di, j2 = j + dj; if(i2 < 0 || j2 < 0 || i2 >= GW || j2 >= M) continue;
+      const n2 = j2 * GW + i2, dd = dist[n2];
+      const c = c0 + (land[n2] ? st / (dd * dd) : st * 25);
+      if(c < cost[n2]){ cost[n2] = c; prev[n2] = n;
+        heap.push([c, n2]); let k2 = heap.length - 1;
+        while(k2 > 0){ const pk = (k2 - 1) >> 1; if(heap[pk][0] <= heap[k2][0]) break; [heap[pk], heap[k2]] = [heap[k2], heap[pk]]; k2 = pk; } }
+    }
+  }
+  if(prev[to] < 0) return null;
+  let spine = [];
+  for(let n = to; n >= 0; n = prev[n]){ const i = n % GW, j = (n - i) / GW;
+    const u = lo + (i - 0.5) * cs, v = vlo + (j - 0.5) * cs;
+    spine.push([cx + u * co - v * si, cy + u * si + v * co]); }
+  if(spine.length < 8) return null;
+  /* smoothed, and the ends left off, where it runs out into the tips */
+  for(let pass = 0; pass < 3; pass++)
+    spine = spine.map((p, i) => { const a2 = spine[Math.max(0, i - 2)], b2 = spine[Math.min(spine.length - 1, i + 2)],
+      a1 = spine[Math.max(0, i - 1)], b1 = spine[Math.min(spine.length - 1, i + 1)];
+      return [(a2[0] + a1[0] + p[0] + b1[0] + b2[0]) / 5, (a2[1] + a1[1] + p[1] + b1[1] + b2[1]) / 5]; });
+  const acc = [0];
+  for(let i = 1; i < spine.length; i++) acc.push(acc[i - 1] + Math.hypot(spine[i][0] - spine[i - 1][0], spine[i][1] - spine[i - 1][1]));
+  const total = acc[acc.length - 1];
+  /* Which stretch of the spine the name goes along: half its length, around
+     the middle, and of those the one that bends most clearly - the stretch
+     the eye reads the shape's curve from. Mexico's spine bends one way down
+     from Sonora and the other way round to Yucatan, so through the middle it
+     is all but straight; the stretch from Sinaloa to the isthmus is the curve
+     anyone would draw. Then set along the line between that stretch's ends -
+     level if nearly so, a few degrees off level looks dropped - with a
+     smooth curve fitted to the spine there. */
+  const fitWindow = (c) => {
+    let keep = spine.filter((p, i) => acc[i] >= total * (c - 0.25) && acc[i] <= total * (c + 0.25));
+    if(keep.length < 5) return null;
+    if(keep[keep.length - 1][0] < keep[0][0]) keep = keep.slice().reverse();
+    const k0 = keep[0], k1 = keep[keep.length - 1];
+    let F = Math.atan2(k1[1] - k0[1], k1[0] - k0[0]);
+    if(Math.abs(F) > (LABEL_TILT + 10) * RAD) return null;
+    if(Math.abs(F) < 12 * RAD) F = 0;
+    else if(Math.abs(F) > LABEL_TILT * RAD) F = Math.sign(F) * LABEL_TILT * RAD;
+    const cF = Math.cos(F), sF = Math.sin(F);
+    const mx = (k0[0] + k1[0]) / 2, my = (k0[1] + k1[1]) / 2;
+    const fp = keep.map(([x, y]) => [(x - mx) * cF + (y - my) * sF, -(x - mx) * sF + (y - my) * cF]);
+    let ulo = Infinity, uhi = -Infinity;
+    for(const q of fp){ if(q[0] < ulo) ulo = q[0]; if(q[0] > uhi) uhi = q[0]; }
+    const um = (ulo + uhi) / 2, H = (uhi - ulo) / 2;
+    if(!(H > 0)) return null;
+    let s0 = 0, s2 = 0, s4 = 0, t0 = 0, t2 = 0;
+    for(const [u0, v] of fp){ const u = (u0 - um) / H; s0++; s2 += u*u; s4 += u*u*u*u; t0 += v; t2 += v*u*u; }
+    const D = s0 * s4 - s2 * s2;
+    if(!D) return null;
+    return {cF, sF, mx, my, um, H, P: (t0 * s4 - t2 * s2) / D, R: (s0 * t2 - s2 * t0) / D};
+  };
+  let best = null;
+  for(const c of [0.4, 0.45, 0.5, 0.55, 0.6]){
+    const f = fitWindow(c);
+    if(f && (!best || Math.abs(f.R) / f.H > Math.abs(best.R) / best.H + 0.004)) best = f;
+  }
+  if(!best) return null;
+  const {cF, sF, mx, my, um, H, P} = best;
+  let R = best.R;
+  /* a gentle bend: the middle at most a ninth of the length off the straight
+     line between the ends, and never quite straight - at least a fortieth, an
+     arch if the shape gives no lead: a ruled line is what makes a name look
+     typed on */
+  const sag = 2 * H / 9;
+  if(Math.abs(R) > sag) R = Math.sign(R) * sag;
+  if(Math.abs(R) < 2 * H / 40) R = (R < 0 ? -1 : 1) * 2 * H / 40;
+  const vAt = w => P + R * w * w;
+  const toXY = (w) => { const u = um + w * H, v = vAt(w); return [mx + u * cF - v * sF, my + u * sF + v * cF]; };
+  const toLL = ([x, y]) => { const lat = latOfY(y); return [wrapLon(lam0 + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat]; };
+  /* the middle of the curve, where the name goes, has to be on the land */
+  for(const w of [-0.3, -0.15, 0, 0.15, 0.3]){
+    const [x, y] = toXY(w), u = (x - cx) * co + (y - cy) * si, v = -(x - cx) * si + (y - cy) * co;
+    const i = Math.floor((u - lo) / cs) + 1, j = Math.floor((v - vlo) / cs) + 1;
+    if(i < 0 || j < 0 || i >= GW || j >= M || !land[j * GW + i]) return null;
+  }
+  return (e.curve = [toLL(toXY(-1)), toLL(toXY(0)), toLL(toXY(1))]);
 }
 /* length of a quadratic curve, near enough */
 function bezLen(a, c, b){
