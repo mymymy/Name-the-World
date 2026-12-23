@@ -345,8 +345,6 @@ svg#map.dragging{cursor:grabbing}
   text-anchor:middle;dominant-baseline:middle;letter-spacing:.06em;opacity:.8;
 }
 #labels.hide{display:none}
-/* the biggest places in spaced capitals, as an atlas letters a continent */
-#labels text.big{letter-spacing:.16em}
 path.c{fill:var(--land);stroke:var(--coast);stroke-width:.6;stroke-opacity:.55;vector-effect:non-scaling-stroke}
 path.c.play{cursor:pointer}
 path.c.out{fill:var(--land-out);stroke:#B4B8AF;pointer-events:none}
@@ -1000,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v228</span>
+      <span id="build" class="caps">build 23 dec · v229</span>
     </div>
   </div>
 </div>
@@ -2654,7 +2652,7 @@ function drawLabels(){
     t.textContent = text;
     frag.appendChild(t);
     labelList.push({el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e),
-                    size: labelSpan(e), angle: tilt, long: e.tiltLen || 0, tilt: 0, big: null});
+                    size: labelSpan(e), angle: tilt, long: e.tiltLen || 0, tilt: 0});
   });
   /* the bigger the place, the first claim on the room for its name */
   labelList.sort((p, q) => q.pri - p.pri);
@@ -2737,18 +2735,16 @@ function labelAngle(e){
   return (e.tilt = ang);
 }
 /* a name's width on screen at the standard size, measured once in the face it
-   is set in; the big ones are set in spaced capitals */
+   is set in */
 const labelWidths = new Map();
 let labelCtx = null;
-function labelWidth(text, big){
-  const key = (big ? '^' : '') + text;
-  let w = labelWidths.get(key);
+function labelWidth(text){
+  let w = labelWidths.get(text);
   if(w) return w;
   if(!labelCtx){ labelCtx = document.createElement('canvas').getContext('2d'); }
   labelCtx.font = `${LABEL_PX}px 'Faculty Glyphic', 'Helvetica Neue', sans-serif`;
-  const t = big ? text.toUpperCase() : text;
-  w = labelCtx.measureText(t).width + t.length * LABEL_PX * (big ? 0.16 : 0.06);   // the letter-spacing
-  labelWidths.set(key, w);
+  w = labelCtx.measureText(text).width + text.length * LABEL_PX * 0.06;   // the letter-spacing
+  labelWidths.set(text, w);
   return w;
 }
 /* measured before the face had loaded, the widths were the fallback's */
@@ -2770,14 +2766,11 @@ function declutter(){
     /* Sized by how big the place is on screen now - ten pixels for the
        smallest, up to twenty for the biggest, growing as you zoom in on it, by
        the square root, so a country four times as wide gets a name twice as
-       big, not four times. The biggest in spaced capitals. A city's name stays
-       at the standard size. */
+       big, not four times. A city's name stays at the standard size. */
     const f = L.cap ? LABEL_PX
       : Math.round(2 * Math.min(20, Math.max(10, 6 + 1.1 * Math.sqrt(L.size * scale)))) / 2;
-    const big = f >= 16;
-    if(big !== L.big){ L.big = big; L.el.classList.toggle('big', big); L.el.textContent = big ? L.text.toUpperCase() : L.text; }
     L.el.setAttribute('font-size', (f / scale).toFixed(4));
-    const w = labelWidth(L.text, big) * f / LABEL_PX, h = f * 1.2;
+    const w = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
     /* Tilted only once the place is long enough on screen for the name to
        follow it - until then it is a speck, a scatter of islands, and a name
        at an angle there just looks dropped. */
