@@ -345,6 +345,9 @@ svg#map.dragging{cursor:grabbing}
   text-anchor:middle;dominant-baseline:middle;letter-spacing:.06em;opacity:.8;
 }
 #labels.hide{display:none}
+/* a name moving between the land and the sea beside it, or coming and going
+   as the room for it changes, eases there rather than jumping */
+#labels text{transition:transform .3s ease, opacity .25s ease}
 path.c{fill:var(--land);stroke:var(--coast);stroke-width:.6;stroke-opacity:.55;vector-effect:non-scaling-stroke}
 path.c.play{cursor:pointer}
 path.c.out{fill:var(--land-out);stroke:#B4B8AF;pointer-events:none}
@@ -998,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v240</span>
+      <span id="build" class="caps">build 24 dec · v241</span>
     </div>
   </div>
 </div>
@@ -2654,6 +2657,10 @@ function drawLabels(){
     /* a city name would sit on top of its own dot, so lift it clear - in em, so
        it holds its distance as the label font is rescaled on every zoom */
     if(e.isCap) t.setAttribute('dy', '-1.7em');
+    /* where it stood and whether it showed last time - the map turning makes
+       every name afresh, and each must start where the last one was */
+    if(!e.isCap && e.lastOff) t.style.transform = `translate(${e.lastOff[0].toFixed(3)}px,${e.lastOff[1].toFixed(3)}px)`;
+    if(e.lblShown === false) t.style.opacity = '0';
     const text = e.name.length > 18 ? e.name.slice(0,17) + '\u2026' : e.name;
     t.textContent = text;
     frag.appendChild(t);
@@ -2876,23 +2883,58 @@ function labelCurve(e){
    straight, at least a fortieth - an arch if the shape gives no lead. False
    if there is no stretch it fits, and the name is set level instead. */
 function fitCurve(L, w, h, f, scale){
-  /* worked out again only when the zoom has moved on by a few per cent - a
-     curve redrawn every frame of a pinch costs the browser a new layout of
-     the name each time */
-  const key = Math.round(Math.log(scale) * 30) + ':' + f;
-  if(L.fitKey === key){ L.tlen = L.tlenB * scale; L.ok = L.ok && L.blen * scale >= w * 1.05; return L.ok; }
-  L.fitKey = key;
-  L.ok = fitCurveNow(L, w, h, f, scale);
-  if(L.ok) L.tlenB = L.tlen / scale;
-  return L.ok;
-}
-function fitCurveNow(L, w, h, f, scale){
-  const sp = L.sp, acc = L.acc, S = acc[acc.length - 1];
+  /* The line a name runs on is worked out once, at a fixed length - not from
+     the name's length at this zoom, which made the line itself change as you
+     zoomed, a jump every few per cent. Zooming now only changes how much of
+     that fixed line the name covers, which changes smoothly. */
+  if(L.geo === undefined) L.geo = curveGeometry(L);
+  if(!L.geo) return false;
+  const G = L.geo, S = G.S;
   const gaps = Math.max(1, L.text.length - 1);
   const extra = Math.max(0, Math.min(f * 0.5, (S * scale * 0.4 - w) / gaps));
   const T = (w + extra * gaps) / scale, W = T * 1.12;
-  if(W > S * 0.92) return false;
-  const need = h * 0.4 / scale;
+  let a, b, c;
+  if(G.midline){
+    /* the name's stretch of the halfway line, centred halfway along it, as
+       the one smooth curve closest to it there */
+    const ml = G.ml, mid = ml[ml.length - 1] / 2;
+    if(ml[ml.length - 1] < W * 1.05) return false;
+    const near = G.midline.filter((p1, i) => Math.abs(ml[i] - mid) <= W * 0.6);
+    if(near.length < 3) return false;
+    const n0 = near[0], n1 = near[near.length - 1];
+    const ang = Math.atan2(n1[1] - n0[1], n1[0] - n0[0]), cG = Math.cos(ang), sG = Math.sin(ang);
+    const cx2 = near.reduce((t, p1) => t + p1[0], 0) / near.length, cy2 = near.reduce((t, p1) => t + p1[1], 0) / near.length;
+    const loc = near.map(([x, y]) => [((x - cx2) * cG + (y - cy2) * sG) / (W / 2), -(x - cx2) * sG + (y - cy2) * cG]);
+    const g = near.length >= 4 ? quadFit(loc) : null;
+    const gg = g || [0, 0, 0];
+    const cpt = G.midline[G.im];
+    const t0 = ((cpt[0] - cx2) * cG + (cpt[1] - cy2) * sG) / (W / 2);
+    const pt = t => { const v = gg[0] + gg[1] * t + gg[2] * t * t, u = t * W / 2; return [cx2 + u * cG - v * sG, cy2 + u * sG + v * cG]; };
+    a = pt(t0 - 1); b = pt(t0 + 1); const m = pt(t0);
+    c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
+    for(const t of [-1, -0.5, 0, 0.5, 1]){ const q = pt(t0 + t); if(seaAt(q[0], q[1]) !== 0) return false; }
+    if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > LABEL_STEEP * RAD) return false;
+  } else {
+    /* down the spine, on the curve worked out for it */
+    a = G.at(G.uc - W / 2); b = G.at(G.uc + W / 2); const m = G.at(G.uc);
+    if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > (LABEL_TILT + 5) * RAD) return false;
+    c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
+  }
+  const d = `M${a[0].toFixed(3)} ${a[1].toFixed(3)}Q${c[0].toFixed(3)} ${c[1].toFixed(3)} ${b[0].toFixed(3)} ${b[1].toFixed(3)}`;
+  if(d !== L.d){ L.d = d; L.path.setAttribute('d', d); }
+  L.bz = [a, c, b]; L.blen = bezLen(a, c, b);
+  L.extra = extra; L.tlen = T * scale;
+  L.between = !!G.midline;
+  return L.blen * scale >= w * 1.05;
+}
+/* The fixed part: which stretch of the spine, the coasts either side, the
+   halfway line between them - or, failing two coasts, a curve down the spine
+   with the coasts' bend. Worked out for a name a quarter of the spine long,
+   whatever the zoom. */
+function curveGeometry(L){
+  const sp = L.sp, acc = L.acc, S = acc[acc.length - 1];
+  if(!seaCache && worldMap()) seaMask();
+  const W = S / 4;
   const wins = [];
   for(let k2 = 0; k2 <= 40; k2++){
     const a0 = (S - W) * k2 / 40, a1 = a0 + W;
@@ -2901,30 +2943,19 @@ function fitCurveNow(L, w, h, f, scale){
     if(i1 - i0 < 3) continue;
     let low = Infinity;
     for(let i = i0; i <= i1; i++) if(sp[i][2] < low) low = sp[i][2];
-    if(low < need) continue;
     const ang = Math.atan2(sp[i1][1] - sp[i0][1], sp[i1][0] - sp[i0][0]);
     if(Math.abs(ang) > (LABEL_TILT + 10) * RAD) continue;
-    wins.push([low - Math.abs((a0 + a1) / 2 - S / 2) * 0.08, i0, i1, (a0 + a1) / 2 / S]);
+    wins.push([low - Math.abs((a0 + a1) / 2 - S / 2) * 0.08, i0, i1]);
   }
-  if(!wins.length) return false;
-  let best = wins.reduce((p, q) => q[0] > p[0] ? q : p);
-  /* where it was last time, if that is nearly as good - names stay put as
-     the map is dragged, rather than hopping between two spots that score
-     about the same */
-  const was = L.e.lblAt;
-  if(was !== undefined){
-    const near = wins.reduce((p, q) => Math.abs(q[3] - was) < Math.abs(p[3] - was) ? q : p);
-    if(Math.abs(near[3] - was) < 0.04 && near[0] >= best[0] - Math.abs(best[0]) * 0.2 - need) best = near;
-  }
-  L.e.lblAt = best[3];
-  /* the line is read from twice that length of the place round it, so it is
-     the run of the body of the place - Mexico's from Sonora to the isthmus -
-     and not of whatever kink the name happens to sit on */
+  if(!wins.length) return null;
+  const best = wins.reduce((p, q) => q[0] > p[0] ? q : p);
+  /* the line is read from three times that length round it, so it is the run
+     of the body of the place - Mexico's from Sonora to the isthmus - and not
+     of whatever kink the name happens to sit on */
   const ac = (acc[best[1]] + acc[best[2]]) / 2;
   let i0 = 0; while(i0 < acc.length - 1 && acc[i0] < ac - W * 1.5) i0++;
   let i1 = i0; while(i1 < acc.length - 1 && acc[i1] < ac + W * 1.5) i1++;
   let ic = i0; while(ic < i1 && acc[ic] < ac) ic++;
-  /* set along the line between the ends of the name's own stretch */
   let j0 = 0; while(j0 < acc.length - 1 && acc[j0] < ac - W / 2) j0++;
   let j1 = j0; while(j1 < acc.length - 1 && acc[j1] < ac + W / 2) j1++;
   let F = Math.atan2(sp[j1][1] - sp[j0][1], sp[j1][0] - sp[j0][0]);
@@ -2933,37 +2964,32 @@ function fitCurveNow(L, w, h, f, scale){
   const cF = Math.cos(F), sF = Math.sin(F);
   const mx = (sp[i0][0] + sp[i1][0]) / 2, my = (sp[i0][1] + sp[i1][1]) / 2;
   const toF = (x, y) => [(x - mx) * cF + (y - my) * sF, -(x - mx) * sF + (y - my) * cF];
+  const toB = (u, v) => [mx + u * cF - v * sF, my + u * sF + v * cF];
   const fp = [];
   for(let i = i0; i <= i1; i++) fp.push(toF(sp[i][0], sp[i][1]));
   let ulo = Infinity, uhi = -Infinity;
   for(const q of fp){ if(q[0] < ulo) ulo = q[0]; if(q[0] > uhi) uhi = q[0]; }
   const um = (ulo + uhi) / 2, H = (uhi - ulo) / 2;
-  if(!(H > 0)) return false;
+  if(!(H > 0)) return null;
   const spineFit = quadFit(fp.map(([u, v]) => [(u - um) / H, v]));
-  if(!spineFit) return false;
-  /* The bend. Not from the spine: a middle line wanders - Mexico's swings
-     one way down from Sonora and back the other way into the isthmus, so it
-     has no clear bend at all. What the eye goes by is the coasts. Both of
-     Mexico's sweep the same way, the Pacific and the Gulf, and a name set
-     between them takes the same sweep. So the outline either side of the
-     spine is fitted with a curve of its own - its coast where it has one
-     there, its border where it has none - and the name is given the bend the
-     two have on average, set down the middle between them. */
-  if(L.coastFor !== seaCache && seaCache){
-    L.coastFor = seaCache;
+  if(!spineFit) return null;
+  /* The bend, from the coasts. A middle line wanders - Mexico's swings one way
+     down from Sonora and back the other way into the isthmus. What the eye
+     goes by is the coasts: both of Mexico's sweep the same way. Each side is
+     taken in ten slices along the stretch, the edge nearest the middle in
+     each - so an island offshore, or Baja beyond the Gulf of California, does
+     not count - its coast where it has one in enough slices, else its
+     border; a curve is fitted to each, running only as far as its points. */
+  if(seaCache){
     L.coastPt = new Uint8Array(L.pts.length / 2);
     for(let n = 0; n < L.pts.length; n += 2) L.coastPt[n / 2] = nearSea(L.pts[n], L.pts[n + 1]) ? 1 : 0;
   }
-  /* Each side is taken as the eye takes it: in ten slices along the stretch,
-     the edge nearest the middle in each - so an island offshore, or Baja
-     beyond the Gulf of California, does not count - and a side's coast
-     wherever it has one in enough slices, its border if not. */
   const NB = 10, near = [0, 1].map(() => [Array(NB).fill(null), Array(NB).fill(null)]);
   for(let n = 0; n < L.pts.length; n += 2){
     const [u, v] = toF(L.pts[n], L.pts[n + 1]);
     if(u < ulo || u > uhi) continue;
-    const wv = (u - um) / H, mid = spineFit[0] + spineFit[1] * wv + spineFit[2] * wv * wv;
-    const side = v > mid ? 1 : 0, bin = Math.min(NB - 1, Math.floor((wv + 1) / 2 * NB)), gap = Math.abs(v - mid);
+    const wv = (u - um) / H, md = spineFit[0] + spineFit[1] * wv + spineFit[2] * wv * wv;
+    const side = v > md ? 1 : 0, bin = Math.min(NB - 1, Math.floor((wv + 1) / 2 * NB)), gap = Math.abs(v - md);
     const isC = L.coastPt && L.coastPt[n / 2] ? 1 : 0;
     for(const kind of isC ? [0, 1] : [0]){
       const cur = near[side][kind][bin];
@@ -2973,48 +2999,30 @@ function fitCurveNow(L, w, h, f, scale){
   const used = [0, 1].map(k3 => {
     const coast = near[k3][1].filter(Boolean), all = near[k3][0].filter(Boolean);
     const pts = coast.length >= 4 ? coast : all.length >= 4 ? all : null;
-    /* and only as far as its own points go: past the end of the Gulf coast
-       a curve fitted to it would simply carry on, up into the United States */
     return pts && {pts, coast: pts === coast, fit: quadFit(pts), n: pts.length, bins: pts === coast ? near[k3][1] : near[k3][0],
       lo: Math.min(...pts.map(q => q[0])) - 1 / NB, hi: Math.max(...pts.map(q => q[0])) + 1 / NB};
   }).filter(x => x && x.fit);
-  const wsum = used.reduce((t, x) => t + x.n, 0);
-  let R = used.length ? used.reduce((t, x) => t + x.fit[2] * x.n, 0) / wsum : spineFit[2];
-  /* held to a gentle bend over the name's own length: its middle at most a
-     ninth of that off the straight, and at least a fortieth */
+  let R = used.length ? used.reduce((t, x) => t + x.fit[2] * x.n, 0) / used.reduce((t, x) => t + x.n, 0) : spineFit[2];
   const hl0 = W / 2, k4 = (H / hl0) * (H / hl0);
   if(Math.abs(R) > 2 * hl0 / 9 * k4) R = Math.sign(R) * 2 * hl0 / 9 * k4;
   if(Math.abs(R) < 2 * hl0 / 40 * k4) R = (R < 0 ? -1 : 1) * 2 * hl0 / 40 * k4;
-  /* And set where? Halfway between the two sides' curves, when there are two
-     - the line the eye draws between the coasts. The spine only decides it
-     when there is one side to go by, or when halfway would put the name
-     off the land (a coast fitted well away from the name's own stretch). */
-  /* Halfway is between the two sides' curves - see below. The name goes
-     where both sides have an edge, though: a curve fitted to a coast says
-     nothing beyond the end of that coast, and Mexico's Gulf coast gives way
-     to the border with the United States. */
-  let P, Q;
+  /* where both sides have an edge in the same slice */
   const mids = [];
   if(used.length === 2) for(let bn = 0; bn < NB; bn++){
     const pa = used[0].bins[bn], pb = used[1].bins[bn];
     if(pa && pb) mids.push([(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2]);
   }
-  /* The halfway line itself: every point on it exactly as far from one side's
-     curve as from the other's - distance measured to the nearest point of
-     each curve, so where one coast runs at a slant to the other it is still
-     truly halfway, not halfway along some fixed direction across. */
-  const toB = (u, v) => [mx + u * cF - v * sF, my + u * sF + v * cF];
-  let midline = null, uc0 = toF(sp[ic][0], sp[ic][1])[0];
+  /* The halfway line: every point on it exactly as far from one side's curve
+     as from the other's, measured to the nearest point of each - so where one
+     coast runs at a slant to the other it is still truly halfway. Found in
+     rows square to the way the two curves run, the one such point on each. */
+  let midline = null;
   if(mids.length >= 3){
     const NS = 60, curveOf = x => { const pts = [], f2 = x.fit; for(let i = 0; i <= NS; i++){ const wv = x.lo + (x.hi - x.lo) * i / NS; pts.push([um + wv * H, f2[0] + f2[1] * wv + f2[2] * wv * wv]); } return pts; };
     const CA = curveOf(used[0]), CB = curveOf(used[1]), out = [];
-    /* distance to a curve (as its sampled polyline), and whether the nearest
-       point is one of its ends - past an end the curve has simply run out */
     const near2 = (C, x, y) => { let bd = Infinity, bi = 0;
       for(let i = 0; i < C.length; i++){ const dd = (C[i][0] - x) ** 2 + (C[i][1] - y) ** 2; if(dd < bd){ bd = dd; bi = i; } }
       return [Math.sqrt(bd), bi === 0 || bi === C.length - 1]; };
-    /* across the place in rows, square to the way the two curves run, and on
-       each row the one point as far from one curve as from the other */
     let dx = (CA[NS][0] - CA[0][0]) + (CB[NS][0] - CB[0][0]), dy = (CA[NS][1] - CA[0][1]) + (CB[NS][1] - CB[0][1]);
     const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
     const ox = (CA[NS >> 1][0] + CB[NS >> 1][0]) / 2, oy = (CA[NS >> 1][1] + CB[NS >> 1][1]) / 2;
@@ -3030,63 +3038,24 @@ function fitCurveNow(L, w, h, f, scale){
       out.push([x, y]);
     }
     out.sort((p1, p2) => (p1[0] - ox) * dx + (p1[1] - oy) * dy - ((p2[0] - ox) * dx + (p2[1] - oy) * dy));
-    if(out.length >= 6) midline = out;
-    /* the name centred on the stretch where both sides have a coast */
-    uc0 = um + (mids[0][0] + mids[mids.length - 1][0]) / 2 * H;
+    if(out.length >= 6) midline = out.map(([u, v]) => toB(u, v));
   }
-  L.mids = LABELLAB ? mids : null;
-  let a, c, b;
-  L.between = false;
+  /* the spine's curve with the coasts' bend, for when there are not two */
+  let sv = 0, sw = 0, sw2 = 0, swv = 0;
+  for(const [u0, v] of fp){ const wv = (u0 - um) / H, r = v - R * wv * wv; sv += r; sw += wv; sw2 += wv * wv; swv += wv * r; }
+  const nf = fp.length, Dl = nf * sw2 - sw * sw;
+  const Q = Dl ? (nf * swv - sw * sv) / Dl : 0, P = (sv - Q * sw) / nf;
+  const at = u => { const wv = (u - um) / H; return toB(u, P + Q * wv + R * wv * wv); };
+  const G = {S, at, uc: toF(sp[ic][0], sp[ic][1])[0], midline: null};
   if(midline){
-    /* the name's stretch of the halfway line, as the one smooth curve closest
-       to it there - in a frame along that stretch */
-    /* centred halfway along the halfway line itself, by its length - not on
-       the stretch with points either side, which starts lower down */
     const ml = [0];
     for(let i = 1; i < midline.length; i++) ml.push(ml[i - 1] + Math.hypot(midline[i][0] - midline[i - 1][0], midline[i][1] - midline[i - 1][1]));
-    const half2 = ml[ml.length - 1] / 2;
-    let im = 0; while(im < ml.length - 1 && ml[im] < half2) im++;
-    const cpt = midline[im];
-    const near = midline.filter((p1, i) => Math.abs(ml[i] - half2) <= W * 0.6);
-    if(near.length >= 4){
-      const n0 = near[0], n1 = near[near.length - 1];
-      const G = Math.atan2(n1[1] - n0[1], n1[0] - n0[0]), cG = Math.cos(G), sG = Math.sin(G);
-      const cx2 = near.reduce((t, p1) => t + p1[0], 0) / near.length, cy2 = near.reduce((t, p1) => t + p1[1], 0) / near.length;
-      const loc = near.map(([u, v]) => [((u - cx2) * cG + (v - cy2) * sG) / (W / 2), -(u - cx2) * sG + (v - cy2) * cG]);
-      const g = quadFit(loc);
-      if(g){
-        const t0 = ((cpt[0] - cx2) * cG + (cpt[1] - cy2) * sG) / (W / 2);
-        const pt = t => { const v = g[0] + g[1] * t + g[2] * t * t, u = t * W / 2; return toB(cx2 + u * cG - v * sG, cy2 + u * sG + v * cG); };
-        const A0 = pt(t0 - 1), M0 = pt(t0), B0 = pt(t0 + 1);
-        let okL = true;
-        for(const t of [-1, -0.5, 0, 0.5, 1]){ const q = pt(t0 + t); if(seaAt(q[0], q[1]) !== 0){ okL = false; break; } }
-        const ang = Math.atan2(B0[1] - A0[1], B0[0] - A0[0]);
-        if(okL && B0[0] > A0[0] && Math.abs(ang) <= LABEL_STEEP * RAD){
-          a = A0; b = B0; c = [2 * M0[0] - (a[0] + b[0]) / 2, 2 * M0[1] - (a[1] + b[1]) / 2];
-          L.between = true;
-        }
-      }
-    }
+    let im = 0; while(im < ml.length - 1 && ml[im] < ml[ml.length - 1] / 2) im++;
+    Object.assign(G, {midline, ml, im});
   }
-  if(!L.between){
-    /* down the spine with the coasts' bend: the rest of the curve refitted */
-    let sv = 0, sw = 0, sw2 = 0, swv = 0;
-    for(const [u0, v] of fp){ const wv = (u0 - um) / H, r = v - R * wv * wv; sv += r; sw += wv; sw2 += wv * wv; swv += wv * r; }
-    const nf = fp.length, Dl = nf * sw2 - sw * sw;
-    Q = Dl ? (nf * swv - sw * sv) / Dl : 0; P = (sv - Q * sw) / nf;
-    const uc = toF(sp[ic][0], sp[ic][1])[0], hl = W / 2;
-    const at = u => { const wv = (u - um) / H, v = P + Q * wv + R * wv * wv; return toB(u, v); };
-    a = at(uc - hl); const m = at(uc); b = at(uc + hl);
-    if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > (LABEL_TILT + 5) * RAD) return false;
-    c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
-  }
-  const d = `M${a[0].toFixed(2)} ${a[1].toFixed(2)}Q${c[0].toFixed(2)} ${c[1].toFixed(2)} ${b[0].toFixed(2)} ${b[1].toFixed(2)}`;
-  if(d !== L.d){ L.d = d; L.path.setAttribute('d', d); }
-  L.bz = [a, c, b]; L.blen = bezLen(a, c, b);
-  L.extra = extra; L.tlen = T * scale;
-  if(LABELLAB) L.dbg = {i0, i1, cF, sF, mx, my, um, H, used, spineR: spineFit[2], R,
-    midline: midline && midline.map(([u, v]) => toB(u, v)), side: (fit, wv) => { const u = um + wv * H, v = fit[0] + fit[1] * wv + fit[2] * wv * wv; return [mx + u * cF - v * sF, my + u * sF + v * cF]; }};
-  return L.blen * scale >= w * 1.05;
+  if(LABELLAB) L.dbg = {i0, i1, cF, sF, mx, my, um, H, used, R, midline, mids: mids.map(([wv, v]) => toB(um + wv * H, v)),
+    side: (fit, wv) => toB(um + wv * H, fit[0] + fit[1] * wv + fit[2] * wv * wv)};
+  return G;
 }
 /* least squares v = a + b w + c w^2 */
 function quadFit(pts){
@@ -3140,7 +3109,7 @@ function drawLabelLab(){
           const cpts = []; for(let i = 0; i <= 20; i++) cpts.push(D.side(s2.fit, s2.lo + (s2.hi - s2.lo) * i / 20));
           line(cpts, s2.coast ? '#c0392b' : '#8e44ad', 1.5);
         }
-        if(L.mids) for(const [wv, v] of L.mids){ const u = D.um + wv * D.H; dot(D.mx + u * D.cF - v * D.sF, D.my + u * D.sF + v * D.cF, '#111'); }
+        for(const [x, y] of D.mids) dot(x, y, '#111');
         /* the whole line the name is set on, across the stretch: grey dots */
         if(D.midline) line(D.midline, '#555', 1, true);
         const [a, c, b] = L.bz, bz = [];
@@ -3229,7 +3198,7 @@ function declutter(){
        the square root, so a country four times as wide gets a name twice as
        big, not four times. A city's name stays at the standard size. */
     const f = L.cap ? LABEL_PX
-      : Math.round(2 * Math.min(12, Math.max(8, 4.5 + 0.55 * Math.sqrt(L.size * scale)))) / 2;
+      : Math.min(12, Math.max(8, 4.5 + 0.55 * Math.sqrt(L.size * scale)));
     const w = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
     /* Along its curve only once the place is long enough on screen for the
        whole name to follow it - until then it is a speck, and the name sits
@@ -3301,9 +3270,15 @@ function declutter(){
     } else L.sea = false;
     if(!L.cap && !curved && (ox !== L.ox || oy !== L.oy)){
       L.ox = ox; L.oy = oy;
-      L.el.setAttribute('x', ox.toFixed(2)); L.el.setAttribute('y', oy.toFixed(2));
+      const off = [ox - L.x, oy - L.y];
+      const was2 = L.e.lastOff || [0, 0];
+      /* a move of more than a hair is eased; following the map is not */
+      if(Math.abs(off[0] - was2[0]) + Math.abs(off[1] - was2[1]) > 0.01)
+        L.el.style.transform = `translate(${off[0].toFixed(3)}px,${off[1].toFixed(3)}px)`;
+      L.e.lastOff = off;
     }
-    L.on.style.display = clash ? 'none' : '';
+    L.on.style.display = '';
+    L.on.style.opacity = clash ? '0' : '';
     L.e.lblShown = !clash; L.shown = !clash;
     /* A name left out still keeps its spot from smaller ones: with Italy's
        crowded out, Monaco's fitted the gap, which put the smallest name on
