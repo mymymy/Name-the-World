@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v245</span>
+      <span id="build" class="caps">build 24 dec · v246</span>
     </div>
   </div>
 </div>
@@ -2761,6 +2761,7 @@ function drawLabels(){
     labelNodes.delete(code);
   }
   curveBudget = Infinity;
+  if(worldMap()) buildShoreGrid();
   /* curves still to work out: another pass, in a moment */
   if(curveMore && !curveTimer) curveTimer = setTimeout(()=>{ curveTimer = 0; if(labelList.length) drawLabels(); }, 30);
   /* the bigger the place, the first claim on the room for its name */
@@ -3364,7 +3365,8 @@ function declutter(){
         if(Math.abs(q3[0] - L.x) < 400){
           const cx = q3[0] * scale, cy = q3[1] * scale;
           const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
-          if(wet(b0 + pad, c0, b1 - pad, c1) && hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h) && !clashes(b0, c0, b1, c1))
+          if(wet(b0 + pad, c0, b1 - pad, c1) && hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h) && !clashes(b0, c0, b1, c1) &&
+             nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale))
             pick = [0, cx, cy, b0, c0, b1, c1, L.e.seaDir];
         }
       }
@@ -3382,6 +3384,7 @@ function declutter(){
           if(!wet(b0 + pad, c0, b1 - pad, c1)) continue;
           if(!hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h)) break;
           if(clashes(b0, c0, b1, c1)) continue;
+          if(!nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale)) continue;
           const score = t + cost * h;
           if(!pick || score < pick[0] || n === prev) pick = [score, cx, cy, b0, c0, b1, c1, n];
           break;
@@ -3397,6 +3400,10 @@ function declutter(){
       L.sea = !!pick;
     } else L.sea = false;
     L.e.wasSea = L.sea;
+    /* Far too big for its country, with no clear water beside it: left off
+       until zooming in makes room, rather than laid across its neighbours -
+       Laos's name over Thailand and Vietnam named nothing. */
+    if(!L.sea && !curved && !L.cap && L.pts && w > across * 1.9) clash = true;
     if(!L.cap && !curved && (ox !== L.ox || oy !== L.oy)){
       L.ox = ox; L.oy = oy;
       const off = [ox - L.x, oy - L.y];
@@ -3426,6 +3433,50 @@ function declutter(){
     }
   }
   if(LABELLAB) drawLabelLab();
+}
+/* Every country's outline, a sample of it, in a grid - for telling whose
+   coast a name out at sea is nearest. Made again as the map turns. */
+let shoreGrid = null;
+const SHORE_CELL = 16;
+function buildShoreGrid(){
+  const g = new Map();
+  for(const [e] of worldPaths){
+    if(!e.rings) continue;
+    let n = 0; for(const r of e.rings) n += r.length;
+    const step = Math.max(1, Math.ceil(n / 500));
+    for(const r of e.rings) for(let j = 0; j < r.length; j += step){
+      const p = project(r[j][0], r[j][1]);
+      const key = Math.floor(p[0] / SHORE_CELL) * 100003 + Math.floor(p[1] / SHORE_CELL);
+      let b = g.get(key); if(!b) g.set(key, b = []);
+      b.push(p[0], p[1], e.code);
+    }
+  }
+  shoreGrid = g;
+}
+/* Is this box, out at sea, plainly nearer its own country than any other?
+   Measured in board units to the nearest outline point of each. A name in
+   the Gulf of Thailand nearer Cambodia than Vietnam says Cambodia, whatever
+   it reads. */
+function nearestIsOwn(code, x0, y0, x1, y1, reach){
+  if(!shoreGrid) return true;
+  /* taken from each end of the name and its middle, not the box as a whole -
+     South Korea's name out in the Sea of Japan touched its own coast at one
+     end and ran most of the way to Japan's at the other */
+  const ym = (y0 + y1) / 2;
+  for(const x of [x0, (x0 + x1) / 2, x1]){
+    let own = Infinity, other = Infinity;
+    const i0 = Math.floor((x - reach) / SHORE_CELL), i1 = Math.floor((x + reach) / SHORE_CELL);
+    const j0 = Math.floor((ym - reach) / SHORE_CELL), j1 = Math.floor((ym + reach) / SHORE_CELL);
+    for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
+      const bk = shoreGrid.get(i * 100003 + j); if(!bk) continue;
+      for(let n = 0; n < bk.length; n += 3){
+        const d = (bk[n] - x) ** 2 + (bk[n + 1] - ym) ** 2;
+        if(bk[n + 2] === code){ if(d < own) own = d; } else if(d < other) other = d;
+      }
+    }
+    if(!(own < Infinity && Math.sqrt(own) < Math.sqrt(other) * 0.8)) return false;
+  }
+  return true;
 }
 /* the ways out to sea, best first: beside, then the corners, then above and
    below - each with what it costs over the distance, in line heights */
