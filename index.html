@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v244</span>
+      <span id="build" class="caps">build 24 dec · v245</span>
     </div>
   </div>
 </div>
@@ -2714,14 +2714,22 @@ function drawLabels(){
     }
     /* a long, thin place gets a second copy of its name, set along a gentle
        curve through the middle of it - used whenever it fits */
-    let sp = e.isCap || (win && e.box && !onScreenBox(e.box, win)) ? null : labelCurve(e);
-    /* the whole spine on the same side of the map's edge - a place cut by it
-       (Russia, with the map turned to the Americas) would have it run from
-       one edge to the other, and its name upside down across the middle */
+    /* (not Antarctica: drawn as a band along the bottom of the map, its name
+       reads best level, and its spine runs right round the globe) */
+    let sp = e.isCap || (e.box && e.box[2] < -60) || (win && e.box && !onScreenBox(e.box, win)) ? null : labelCurve(e);
+    /* the spine kept to one side of the map's edge - a place cut by it
+       (Russia, with the map turned to the Americas) would otherwise have it
+       run from one edge to the other, and its name upside down across the
+       middle */
     if(sp){
       const mid = sp[sp.length >> 1], dm = wrapLon(mid[0] - lam0);
+      /* cut at the map's edge, keeping the piece the middle is on */
+      const dOf = i => dm + wrapLon(sp[i][0] - mid[0]);
+      let i0 = sp.length >> 1, i1 = i0;
+      while(i0 > 0 && Math.abs(dOf(i0 - 1)) <= 179.5) i0--;
+      while(i1 < sp.length - 1 && Math.abs(dOf(i1 + 1)) <= 179.5) i1++;
       const pts = [];
-      for(const p of sp){ const d = dm + wrapLon(p[0] - mid[0]); if(Math.abs(d) > 180){ pts.length = 0; break; } pts.push([wx(d, p[1]), wy(p[1]), p[2]]); }
+      if(Math.abs(dm) <= 179 && i1 - i0 >= 8) for(let i = i0; i <= i1; i++) pts.push([wx(dOf(i), sp[i][1]), wy(sp[i][1]), sp[i][2]]);
       if(pts.length){
         const acc = [0];
         for(let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -2948,8 +2956,13 @@ function fitCurve(L, w, h, f, scale){
   const T = (w + extra * gaps) / scale, W = T * 1.12;
   /* the name's stretch of its line, centred on the line's centre, as the one
      smooth curve closest to it there */
-  const ml = G.ml, mc = ml[G.im];
-  if(mc < W * 0.5 || ml[ml.length - 1] - mc < W * 0.5) return false;
+  const ml = G.ml, total = ml[ml.length - 1];
+  if(total < W * 1.05) return false;
+  /* centred on the line's centre - or slid along it, as little as will do,
+     when the map's edge has cut the line short on one side: Antarctica's
+     name slides along its coast as the map turns, rather than dropping its
+     curve whenever its centre is near an edge */
+  const mc = Math.min(total - W * 0.52, Math.max(W * 0.52, ml[G.im]));
   const near = G.line.filter((p1, i) => Math.abs(ml[i] - mc) <= W * 0.6);
   if(near.length < 3) return false;
   const n0 = near[0], n1 = near[near.length - 1];
@@ -2957,7 +2970,9 @@ function fitCurve(L, w, h, f, scale){
   const cx2 = near.reduce((t, p1) => t + p1[0], 0) / near.length, cy2 = near.reduce((t, p1) => t + p1[1], 0) / near.length;
   const loc = near.map(([x, y]) => [((x - cx2) * cG + (y - cy2) * sG) / (W / 2), -(x - cx2) * sG + (y - cy2) * cG]);
   const gg = (near.length >= 4 && quadFit(loc)) || [0, 0, 0];
-  const cpt = G.line[G.im];
+  let ci = 0; while(ci < ml.length - 2 && ml[ci + 1] < mc) ci++;
+  const fr = (mc - ml[ci]) / ((ml[ci + 1] - ml[ci]) || 1);
+  const cpt = [G.line[ci][0] + (G.line[ci + 1][0] - G.line[ci][0]) * fr, G.line[ci][1] + (G.line[ci + 1][1] - G.line[ci][1]) * fr];
   const t0 = ((cpt[0] - cx2) * cG + (cpt[1] - cy2) * sG) / (W / 2);
   const pt = t => { const v = gg[0] + gg[1] * t + gg[2] * t * t, u = t * W / 2; return [cx2 + u * cG - v * sG, cy2 + u * sG + v * cG]; };
   const a = pt(t0 - 1), b = pt(t0 + 1), m = pt(t0);
@@ -2981,12 +2996,19 @@ function geoToLL(G){
   return {line: G.line.map(ll), im: G.im, between: G.between};
 }
 function geoProject(g){
-  const c = g.line[g.im], dc = wrapLon(c[0] - lam0), line = [];
-  for(const [lon, lat] of g.line){
-    const d = dc + wrapLon(lon - c[0]);
-    if(Math.abs(d) > 180) return null;
-    line.push([wx(d, lat), wy(lat)]);
-  }
+  /* a line that runs over the map's edge - Antarctica's goes nearly all the
+     way round - is cut there, keeping the piece its centre is on, rather than
+     refused: refusing it had Antarctica's name flick between its curve and a
+     level name elsewhere as the map turned */
+  const c = g.line[g.im], dc = wrapLon(c[0] - lam0);
+  if(Math.abs(dc) > 179) return null;
+  let i0 = g.im, i1 = g.im;
+  const dOf = i => dc + wrapLon(g.line[i][0] - c[0]);
+  while(i0 > 0 && Math.abs(dOf(i0 - 1)) <= 179.5) i0--;
+  while(i1 < g.line.length - 1 && Math.abs(dOf(i1 + 1)) <= 179.5) i1++;
+  const line = [];
+  for(let i = i0; i <= i1; i++) line.push([wx(dOf(i), g.line[i][1]), wy(g.line[i][1])]);
+  g = {im: g.im - i0, between: g.between};
   const ml = [0];
   for(let i = 1; i < line.length; i++) ml.push(ml[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
   return {line, ml, im: g.im, between: g.between};
@@ -3276,6 +3298,13 @@ function declutter(){
        level. */
     const curved = !!L.sp && fitCurve(L, w, h, f, scale);
     L.e.wasCurved = curved;
+    /* a name with a line that does not fit its curve just now sits level on
+       the middle of that line - where the curved one would be - so going
+       from one to the other changes its shape, not where it is */
+    if(!curved && L.geo && !L.cap){
+      const cpt = L.geo.line[L.geo.im];
+      if(L.x !== cpt[0] || L.y !== cpt[1]){ L.x = cpt[0]; L.y = cpt[1]; L.el.setAttribute('x', L.x.toFixed(2)); L.el.setAttribute('y', L.y.toFixed(2)); }
+    }
     L.on = curved ? L.cel : L.el;
     const other = curved ? L.el : L.cel;
     if(other) other.style.display = 'none';
@@ -3324,12 +3353,27 @@ function declutter(){
     if(sea && L.pts && L.coast && !curved && !L.cap && wantSea){
       const ax = L.x * scale, ay = L.y * scale, r0 = across * 0.35, far = across * 0.6 + h * 2.5 + 6;
       let pick = null;
+      /* Where it was put last time, as a place on the globe, kept exactly while
+         it still works and the zoom has not moved on - so as the map is
+         dragged round, a name at sea moves with the sea it is on, rather than
+         being looked for afresh at every step and finding a slightly
+         different spot each time. */
+      const was3 = L.e.seaLL;
+      if(was3 && Math.abs(Math.log(scale / L.e.seaScale)) < 0.06){
+        const q3 = project(was3[0], was3[1]);
+        if(Math.abs(q3[0] - L.x) < 400){
+          const cx = q3[0] * scale, cy = q3[1] * scale;
+          const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
+          if(wet(b0 + pad, c0, b1 - pad, c1) && hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h) && !clashes(b0, c0, b1, c1))
+            pick = [0, cx, cy, b0, c0, b1, c1, L.e.seaDir];
+        }
+      }
       /* the way it went last time first, and kept if it still works - so a name
          does not hop from one side of its island to the other as the map moves */
       const order = SEA_DIRS.map((d, n) => n);
       const prev = L.e.seaDir;
       if(prev !== undefined){ order.splice(order.indexOf(prev), 1); order.unshift(prev); }
-      for(const n of order){
+      if(!pick) for(const n of order){
         const [dx, dy, cost] = SEA_DIRS[n];
         if(pick && n !== prev && pick[7] === prev) break;
         for(let t = r0; t <= r0 + far; t += h * 0.5){
@@ -3343,7 +3387,13 @@ function declutter(){
           break;
         }
       }
-      if(pick){ [, ox, oy, x0, y0, x1, y1] = pick; ox /= scale; oy /= scale; clash = false; L.e.seaDir = pick[7]; }
+      if(pick){
+        [, ox, oy, x0, y0, x1, y1] = pick; ox /= scale; oy /= scale; clash = false; L.e.seaDir = pick[7];
+        if(pick[0] !== 0 || !was3){
+          const lat = latOfY(oy);
+          L.e.seaLL = [wrapLon(lam0 + (ox - 1000) / (PS * RAD * nl(lat * RAD))), lat]; L.e.seaScale = scale;
+        }
+      } else L.e.seaLL = null;
       L.sea = !!pick;
     } else L.sea = false;
     L.e.wasSea = L.sea;
