@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v239</span>
+      <span id="build" class="caps">build 24 dec · v240</span>
     </div>
   </div>
 </div>
@@ -3040,7 +3040,14 @@ function fitCurveNow(L, w, h, f, scale){
   if(midline){
     /* the name's stretch of the halfway line, as the one smooth curve closest
        to it there - in a frame along that stretch */
-    const near = midline.filter(p1 => Math.abs(p1[0] - uc0) <= W * 0.6);
+    /* centred halfway along the halfway line itself, by its length - not on
+       the stretch with points either side, which starts lower down */
+    const ml = [0];
+    for(let i = 1; i < midline.length; i++) ml.push(ml[i - 1] + Math.hypot(midline[i][0] - midline[i - 1][0], midline[i][1] - midline[i - 1][1]));
+    const half2 = ml[ml.length - 1] / 2;
+    let im = 0; while(im < ml.length - 1 && ml[im] < half2) im++;
+    const cpt = midline[im];
+    const near = midline.filter((p1, i) => Math.abs(ml[i] - half2) <= W * 0.6);
     if(near.length >= 4){
       const n0 = near[0], n1 = near[near.length - 1];
       const G = Math.atan2(n1[1] - n0[1], n1[0] - n0[0]), cG = Math.cos(G), sG = Math.sin(G);
@@ -3048,8 +3055,7 @@ function fitCurveNow(L, w, h, f, scale){
       const loc = near.map(([u, v]) => [((u - cx2) * cG + (v - cy2) * sG) / (W / 2), -(u - cx2) * sG + (v - cy2) * cG]);
       const g = quadFit(loc);
       if(g){
-        /* centred on the point of the line nearest the middle of the stretch */
-        const t0 = ((uc0 - cx2) * cG) / (W / 2);
+        const t0 = ((cpt[0] - cx2) * cG + (cpt[1] - cy2) * sG) / (W / 2);
         const pt = t => { const v = g[0] + g[1] * t + g[2] * t * t, u = t * W / 2; return toB(cx2 + u * cG - v * sG, cy2 + u * sG + v * cG); };
         const A0 = pt(t0 - 1), M0 = pt(t0), B0 = pt(t0 + 1);
         let okL = true;
