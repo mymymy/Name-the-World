@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v246</span>
+      <span id="build" class="caps">build 24 dec · v247</span>
     </div>
   </div>
 </div>
@@ -3263,19 +3263,19 @@ function declutter(){
   const sea = worldMap() ? seaMask() : null;
   /* a box over open sea, on the mask: of a grid of points across it, all but
      a corner's worth on water - a coast is rarely square to a name */
-  const wet = (x0, y0, x1, y1) => {
+  const wet = (x0, y0, x1, y1, lax) => {
     let dry = 0;
     for(let a = 0; a <= 4; a++) for(let b = 0; b <= 2; b++){
       const v = seaAt((x0 + (x1 - x0) * a / 4) / scale, (y0 + (y1 - y0) * b / 2) / scale);
       if(v < 0) return false;
-      if(!v && (++dry > 1 || (a > 0 && a < 4))) return false;
+      if(!v && (lax ? ++dry > 4 : (++dry > 1 || (a > 0 && a < 4)))) return false;
     }
     return true;
   };
   /* within a line and a half of the place's own coast - not Andorra's name
      out in the Gulf of Lion, or Albania's round the far side of Greece */
-  const hugs = (pts, x0, y0, x1, y1, h) => {
-    const lim = (h * 1.6) * (h * 1.6);
+  const hugs = (pts, x0, y0, x1, y1, h, lax) => {
+    const lim = (h * (lax ? 2.4 : 1.6)) ** 2;
     for(let i = 0; i < pts.length; i += 2){
       const x = pts[i] * scale, y = pts[i + 1] * scale;
       const dx = Math.max(x0 - x, 0, x - x1), dy = Math.max(y0 - y, 0, y - y1);
@@ -3365,8 +3365,13 @@ function declutter(){
         if(Math.abs(q3[0] - L.x) < 400){
           const cx = q3[0] * scale, cy = q3[1] * scale;
           const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
-          if(wet(b0 + pad, c0, b1 - pad, c1) && hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h) && !clashes(b0, c0, b1, c1) &&
-             nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale))
+          /* Kept on looser terms than a new spot is found on - every test here
+             is a line, and a name sitting near one of them flicked off and on
+             at each step of a drag as the map slid it back and forth across. */
+          const hx2 = (b1 - b0) * 0.12 + 2, hy2 = (c1 - c0) * 0.2 + 1;
+          if(wet(b0 + pad, c0, b1 - pad, c1, true) && hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h, true) &&
+             !clashes(b0 + hx2, c0 + hy2, b1 - hx2, c1 - hy2) &&
+             nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale, 1.05))
             pick = [0, cx, cy, b0, c0, b1, c1, L.e.seaDir];
         }
       }
@@ -3457,24 +3462,31 @@ function buildShoreGrid(){
    Measured in board units to the nearest outline point of each. A name in
    the Gulf of Thailand nearer Cambodia than Vietnam says Cambodia, whatever
    it reads. */
-function nearestIsOwn(code, x0, y0, x1, y1, reach){
+function nearestIsOwn(code, x0, y0, x1, y1, reach, ratio = 0.8){
   if(!shoreGrid) return true;
   /* taken from each end of the name and its middle, not the box as a whole -
      South Korea's name out in the Sea of Japan touched its own coast at one
-     end and ran most of the way to Japan's at the other */
+     end and ran most of the way to Japan's at the other. The search widens
+     until it finds the place's own coast, so an end a little further out
+     than the first look is not counted against it (that had Tonga's and
+     Cape Verde's names going on and off). */
   const ym = (y0 + y1) / 2;
   for(const x of [x0, (x0 + x1) / 2, x1]){
     let own = Infinity, other = Infinity;
-    const i0 = Math.floor((x - reach) / SHORE_CELL), i1 = Math.floor((x + reach) / SHORE_CELL);
-    const j0 = Math.floor((ym - reach) / SHORE_CELL), j1 = Math.floor((ym + reach) / SHORE_CELL);
-    for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
-      const bk = shoreGrid.get(i * 100003 + j); if(!bk) continue;
-      for(let n = 0; n < bk.length; n += 3){
-        const d = (bk[n] - x) ** 2 + (bk[n + 1] - ym) ** 2;
-        if(bk[n + 2] === code){ if(d < own) own = d; } else if(d < other) other = d;
+    for(let R = reach, tries = 0; own === Infinity && tries < 4; R *= 2, tries++){
+      other = Infinity;
+      const i0 = Math.floor((x - R) / SHORE_CELL), i1 = Math.floor((x + R) / SHORE_CELL);
+      const j0 = Math.floor((ym - R) / SHORE_CELL), j1 = Math.floor((ym + R) / SHORE_CELL);
+      for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
+        const bk = shoreGrid.get(i * 100003 + j); if(!bk) continue;
+        for(let n = 0; n < bk.length; n += 3){
+          const d = (bk[n] - x) ** 2 + (bk[n + 1] - ym) ** 2;
+          if(bk[n + 2] === code){ if(d < own) own = d; } else if(d < other) other = d;
+        }
       }
     }
-    if(!(own < Infinity && Math.sqrt(own) < Math.sqrt(other) * 0.8)) return false;
+    if(own === Infinity) return false;
+    if(!(Math.sqrt(own) < Math.sqrt(other) * ratio)) return false;
   }
   return true;
 }
@@ -3562,7 +3574,10 @@ function seaAt(bx, by){
   if(!m) return -1;
   const j = Math.floor(by * m.f);
   if(j < 0 || j >= m.h) return -1;
-  const i = Math.floor((bx + (lam0 - m.lam0) * m.rowK[j]) * m.f);
+  /* by longitude, so a point that has come round the map's edge since is
+     found on the other side of the old mask, not off the globe */
+  const lon = lam0 + (bx - 1000) / m.rowK[j];
+  const i = Math.floor((1000 + wrapLon(lon - m.lam0) * m.rowK[j]) * m.f);
   if(i < 0 || i >= m.w) return -1;
   return m.d[j * m.w + i];
 }
