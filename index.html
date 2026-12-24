@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v243</span>
+      <span id="build" class="caps">build 24 dec · v244</span>
     </div>
   </div>
 </div>
@@ -2635,6 +2635,34 @@ function buildMap(){
 const LABEL_AT = 2.2;
 const LABEL_PX = 10;                 // on screen, whatever the zoom
 let labelList = [];
+/* Names are never cut off - "Saint Vincent and..." tells you nothing. The
+   long ones are written the short way an atlas would write them instead:
+   "&" for "and", "St" for "Saint", and the abbreviations everyone knows. */
+const LABEL_SHORT = {
+  'United Arab Emirates': 'UAE',
+  'Democratic Republic of the Congo': 'DR Congo',
+  'Republic of the Congo': 'Congo',
+  'Central African Republic': 'Central African Rep.',
+  'Bosnia and Herzegovina': 'Bosnia & Herzegovina',
+  'Saint Vincent and the Grenadines': 'St Vincent & Grenadines',
+  'Saint Kitts and Nevis': 'St Kitts & Nevis',
+  'Saint Lucia': 'St Lucia',
+  'Antigua and Barbuda': 'Antigua & Barbuda',
+  'Trinidad and Tobago': 'Trinidad & Tobago',
+  'São Tomé and Príncipe': 'São Tomé & Príncipe',
+  'Turks and Caicos Is.': 'Turks & Caicos',
+  'St. Pierre and Miquelon': 'St Pierre & Miquelon',
+  'Wallis and Futuna Is.': 'Wallis & Futuna',
+  'Heard I. and McDonald Is.': 'Heard & McDonald Is.',
+  'S. Geo. and the Is.': 'South Georgia',
+  'Fr. S. Antarctic Lands': 'French Southern Lands',
+  'Br. Indian Ocean Ter.': 'British Indian Ocean Terr.',
+  'East Riding of Yorkshire': 'East Riding',
+  'District of Columbia': 'DC',
+  'Barking and Dagenham': 'Barking & Dagenham',
+  'Hammersmith and Fulham': 'Hammersmith & Fulham',
+  'Kensington and Chelsea': 'Kensington & Chelsea',
+};
 const labelNodes = new Map();
 let labelDefs = null;
 function drawLabels(){
@@ -2670,7 +2698,7 @@ function drawLabels(){
     const t = N.t;
     const q = e.cll ? project(e.cll[0], e.cll[1]) : e.c;
     t.setAttribute('x', q[0].toFixed(2)); t.setAttribute('y', q[1].toFixed(2));
-    const text = e.name.length > 18 ? e.name.slice(0,17) + '\u2026' : e.name;
+    const text = LABEL_SHORT[e.name] || e.name;
     if(t.textContent !== text) t.textContent = text;
     const L = {e, el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
     /* its outline, a few hundred points of it, for a name set out to sea to
