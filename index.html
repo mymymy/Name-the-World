@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 23 dec · v232</span>
+      <span id="build" class="caps">build 24 dec · v233</span>
     </div>
   </div>
 </div>
@@ -2642,6 +2642,8 @@ function drawLabels(){
   const frag = document.createDocumentFragment();
   const defs = document.createElementNS(NS, 'defs');
   frag.appendChild(defs);
+  const win = viewWindow();
+  curveBudget = performance.now() + 12; curveMore = false;
   want.forEach(e=>{
     const t = document.createElementNS(NS,'text');
     const q = e.cll ? project(e.cll[0], e.cll[1]) : e.c;
@@ -2653,9 +2655,20 @@ function drawLabels(){
     t.textContent = text;
     frag.appendChild(t);
     const L = {el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
+    /* its outline, a few hundred points of it, for a name set out to sea to
+       stay up against its own coast */
+    if(!e.isCap && e.rings && worldMap()){
+      let n = 0; for(const r of e.rings) n += r.length;
+      const step = Math.max(1, Math.ceil(n / 300)), pts = [];
+      for(const r of e.rings) for(let j = 0; j < r.length; j += step){
+        const p = project(r[j][0], r[j][1]);
+        if(Math.abs(p[0] - q[0]) < 400) pts.push(p[0], p[1]);
+      }
+      L.pts = pts;
+    }
     /* a long, thin place gets a second copy of its name, set along a gentle
        curve through the middle of it - used whenever it fits */
-    let cv = e.isCap ? null : labelCurve(e);
+    let cv = e.isCap || (win && e.box && !onScreenBox(e.box, win)) ? null : labelCurve(e);
     /* all three points on the same side of the map's edge - a place cut by it
        (Russia, with the map turned to the Americas) would have its curve run
        from one edge to the other, and its name upside down across the middle */
@@ -2688,6 +2701,9 @@ function drawLabels(){
     }
     labelList.push(L);
   });
+  curveBudget = Infinity;
+  /* curves still to work out: another pass, in a moment */
+  if(curveMore && !curveTimer) curveTimer = setTimeout(()=>{ curveTimer = 0; if(labelList.length) drawLabels(); }, 30);
   /* the bigger the place, the first claim on the room for its name */
   labelList.sort((p, q) => q.pri - p.pri);
   layerLabels.appendChild(frag);
@@ -2722,19 +2738,20 @@ function labelSpan(e){
    mostly solid land (not islands strung along a line), and running within
    LABEL_TILT of level - steeper, a name is read with the head on one side, so
    it stays level. Given as three points in longitude and latitude - the ends
-   and the middle - so it can be set wherever the map has turned to; shapes
-   lean as they move away from the centre, so it is worked out again for each
-   ten degrees of turn. */
+   and the middle - so it can be set wherever the map has turned to. */
 const LABEL_TILT = 55;
+let curveBudget = Infinity, curveMore = false, curveTimer = 0;
 function labelCurve(e){
   if(!e.rings) return null;
-  const at = Math.round(lam0 / 10);
-  if(e.curveAt === at) return e.curve;
-  e.curveAt = at; e.curve = null;
-  /* unrolled round the place's own meridian, so one across the date line
-     (Fiji) stays in one piece, then set where it sits from the centre */
-  const own = e.cll ? e.cll[0] : lam0, off = wrapLon(own - lam0);
-  const rings = e.rings.map(r => r.map(p => [wx(wrapLon(p[0] - own) + off, p[1]), wy(p[1])]));
+  if(e.curve !== undefined) return e.curve;
+  /* the work of it is spread over frames, a few places at a time */
+  if(performance.now() > curveBudget){ curveMore = true; return null; }
+  e.curve = null;
+  /* worked out once, with the place in the middle of the map, unrolled round
+     its own meridian so one across the date line (Fiji) stays in one piece;
+     where the map's edge shears it, drawLabels checks it still reads */
+  const own = e.cll ? e.cll[0] : 0;
+  const rings = e.rings.map(r => lodOf(r, 0.4).map(p => [wx(wrapLon(p[0] - own), p[1]), wy(p[1])]));
   const parts = rings.map(r => {
     let a = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
     for(let j = 0; j < r.length; j++){
@@ -2883,7 +2900,7 @@ function labelCurve(e){
   if(Math.abs(R) < 2 * H / 40) R = (R < 0 ? -1 : 1) * 2 * H / 40;
   const vAt = w => P + R * w * w;
   const toXY = (w) => { const u = um + w * H, v = vAt(w); return [mx + u * cF - v * sF, my + u * sF + v * cF]; };
-  const toLL = ([x, y]) => { const lat = latOfY(y); return [wrapLon(lam0 + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat]; };
+  const toLL = ([x, y]) => { const lat = latOfY(y); return [wrapLon(own + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat]; };
   /* the middle of the curve, where the name goes, has to be on the land */
   for(const w of [-0.3, -0.15, 0, 0.15, 0.3]){
     const [x, y] = toXY(w), u = (x - cx) * co + (y - cy) * si, v = -(x - cx) * si + (y - cy) * co;
@@ -2930,6 +2947,50 @@ function declutter(){
   const pad = 3, cell = 80;
   const grid = new Map();
   const key = (i, j) => i * 100003 + j;
+  const clashes = (x0, y0, x1, y1) => {
+    const i0 = Math.floor(x0 / cell), i1 = Math.floor(x1 / cell), j0 = Math.floor(y0 / cell), j1 = Math.floor(y1 / cell);
+    for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
+      const bucket = grid.get(key(i, j));
+      if(bucket) for(const r of bucket) if(x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return true;
+    }
+    return false;
+  };
+  const sea = worldMap() ? seaMask() : null;
+  /* a box over open sea, on the mask: of a grid of points across it, all but
+     a corner's worth on water - a coast is rarely square to a name */
+  const wet = (x0, y0, x1, y1) => {
+    let dry = 0;
+    for(let a = 0; a <= 4; a++) for(let b = 0; b <= 2; b++){
+      const bx = (x0 + (x1 - x0) * a / 4) / scale * sea.f, by = (y0 + (y1 - y0) * b / 2) / scale * sea.f;
+      const i = Math.floor(bx), j = Math.floor(by);
+      if(i < 0 || j < 0 || i >= sea.w || j >= sea.h) return false;
+      if(!sea.d[j * sea.w + i] && (++dry > 1 || (a > 0 && a < 4))) return false;
+    }
+    return true;
+  };
+  /* within a line and a half of the place's own coast - not Andorra's name
+     out in the Gulf of Lion, or Albania's round the far side of Greece */
+  const hugs = (pts, x0, y0, x1, y1, h) => {
+    const lim = (h * 1.6) * (h * 1.6);
+    for(let i = 0; i < pts.length; i += 2){
+      const x = pts[i] * scale, y = pts[i + 1] * scale;
+      const dx = Math.max(x0 - x, 0, x - x1), dy = Math.max(y0 - y, 0, y - y1);
+      if(dx * dx + dy * dy <= lim) return true;
+    }
+    return false;
+  };
+  /* has a coast of its own at all - Andorra and Luxembourg have none, and a
+     name in the sea says the place is on it */
+  const coastal = (pts) => {
+    for(let n = 0; n < pts.length; n += 2){
+      const i = Math.floor(pts[n] * sea.f), j = Math.floor(pts[n + 1] * sea.f);
+      for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++){
+        const ii = i + a, jj = j + b;
+        if(ii >= 0 && jj >= 0 && ii < sea.w && jj < sea.h && sea.d[jj * sea.w + ii]) return true;
+      }
+    }
+    return false;
+  };
   for(const L of labelList){
     /* Sized by how big the place is on screen now - ten pixels for the
        smallest, up to twenty for the biggest, growing as you zoom in on it, by
@@ -2967,23 +3028,114 @@ function declutter(){
       const cx = L.x * scale, cy = L.y * scale - (L.cap ? 1.7 * LABEL_PX : 0);
       x0 = cx - w / 2 - pad; x1 = cx + w / 2 + pad; y0 = cy - h / 2; y1 = cy + h / 2;
     }
-    const i0 = Math.floor(x0 / cell), i1 = Math.floor(x1 / cell), j0 = Math.floor(y0 / cell), j1 = Math.floor(y1 / cell);
-    let clash = false;
-    for(let i = i0; i <= i1 && !clash; i++) for(let j = j0; j <= j1 && !clash; j++){
-      const bucket = grid.get(key(i, j));
-      if(bucket) for(const r of bucket) if(x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]){ clash = true; break; }
+    let clash = clashes(x0, y0, x1, y1);
+    /* Out to sea. A name too big for its country - Belize, El Salvador, the
+       Caribbean islands, the Gulf states - would sit across its neighbours,
+       or be crowded off the map by them. So, as an atlas does with the towns
+       along a coast, it is set beside the place in the open water next to
+       it, as close as it will go: tried to the east and the west first, then
+       the corners, then above and below, stepping outwards until the whole
+       of it is over sea and clear of every name already down. If no water
+       near enough is free, it stays on the land. */
+    let ox = L.x, oy = L.y;
+    const across = L.size * scale;
+    if(sea && L.pts && L.coastAt !== sea){ L.coastAt = sea; L.coast = coastal(L.pts); }
+    if(sea && L.pts && L.coast && !curved && !L.cap && (clash || w > across * 1.1)){
+      const ax = L.x * scale, ay = L.y * scale, r0 = across * 0.35, far = across * 0.6 + h * 2.5 + 6;
+      let pick = null;
+      for(const [dx, dy, cost] of SEA_DIRS){
+        for(let t = r0; t <= r0 + far; t += h * 0.5){
+          const cx = ax + dx * t + Math.sign(dx) * w / 2, cy = ay + dy * t + Math.sign(dy) * h / 2;
+          const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
+          if(!wet(b0 + pad, c0, b1 - pad, c1)) continue;
+          if(!hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h)) break;
+          if(clashes(b0, c0, b1, c1)) continue;
+          const score = t + cost * h;
+          if(!pick || score < pick[0]) pick = [score, cx, cy, b0, c0, b1, c1];
+          break;
+        }
+      }
+      if(pick){ [, ox, oy, x0, y0, x1, y1] = pick; ox /= scale; oy /= scale; clash = false; }
+    }
+    if(!L.cap && !curved && (ox !== L.ox || oy !== L.oy)){
+      L.ox = ox; L.oy = oy;
+      L.el.setAttribute('x', ox.toFixed(2)); L.el.setAttribute('y', oy.toFixed(2));
     }
     L.on.style.display = clash ? 'none' : '';
     /* A name left out still keeps its spot from smaller ones: with Italy's
        crowded out, Monaco's fitted the gap, which put the smallest name on
        the map where the bigger one should be. */
     const box = [x0, y0, x1, y1];
+    const i0 = Math.floor(x0 / cell), i1 = Math.floor(x1 / cell), j0 = Math.floor(y0 / cell), j1 = Math.floor(y1 / cell);
     for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
       const kk = key(i, j); let bucket = grid.get(kk);
       if(!bucket) grid.set(kk, bucket = []);
       bucket.push(box);
     }
   }
+}
+/* the ways out to sea, best first: beside, then the corners, then above and
+   below - each with what it costs over the distance, in line heights */
+const SEA_DIRS = [[1, 0, 0], [-1, 0, 0], [0.75, -0.75, 0.6], [0.75, 0.75, 0.6], [-0.75, -0.75, 0.6], [-0.75, 0.75, 0.6], [0, -1, 1], [0, 1, 1]];
+/* Where the open sea is, at the map's present turn: the land of every
+   country filled black on a small canvas, the globe's outside black too, and
+   read back as a grid. Built again as the map turns, but not more than four
+   times a second - between times the last one stands, and the names are laid
+   out again once it is rebuilt. */
+let seaCache = null, seaTimer = 0;
+function seaMask(){
+  const now = performance.now();
+  if(seaCache && seaCache.lam0 === lam0) return seaCache;
+  if(seaCache && now - seaCache.t < 250){
+    if(!seaTimer) seaTimer = setTimeout(()=>{ seaTimer = 0; if(labelList.length) declutter(); }, 260);
+    return seaCache;
+  }
+  const f = 0.5, W = 1000, H = 500, dd = new Uint8Array(W * H);
+  /* filled by hand, row by row - quicker than a canvas, and nothing to read
+     back: first the globe's inside as sea, then each country's land out of it */
+  for(let j = 0; j < H; j++){
+    const lat = latOfY((j + 0.5) / f);
+    const x0 = Math.max(0, Math.ceil(limbX(lat, -1) * f - 0.5)), x1 = Math.min(W - 1, Math.floor(limbX(lat, 1) * f - 0.5));
+    dd.fill(1, j * W + x0, j * W + x1 + 1);
+  }
+  const hits = [];
+  for(const [e] of worldPaths) for(const r0 of (e.rings || [])){
+    const r = lodOf(r0, 1);
+    /* unrolled, so a ring across the edge stays whole, and filled again a turn
+       over if it runs off the edge, for the piece that shows on the far side */
+    const ds = []; let d = wrapLon(r[0][0] - lam0), lo = d, hi = d;
+    for(let j = 0; j < r.length; j++){
+      if(j) d += wrapLon(r[j][0] - r[j - 1][0]);
+      ds.push(d); if(d < lo) lo = d; if(d > hi) hi = d;
+    }
+    const shifts = [0];
+    if(hi > 180) shifts.push(-360);
+    if(lo < -180) shifts.push(360);
+    for(const sh of shifts){
+      hits.length = 0;
+      let px = wx(ds[r.length - 1] + sh, r[r.length - 1][1]) * f, py = wy(r[r.length - 1][1]) * f;
+      for(let j = 0; j < r.length; j++){
+        const x = wx(ds[j] + sh, r[j][1]) * f, y = wy(r[j][1]) * f;
+        const ya = Math.min(py, y), yb = Math.max(py, y);
+        for(let row = Math.ceil(ya - 0.5); row + 0.5 < yb; row++){
+          if(row < 0 || row >= H) continue;
+          const yc = row + 0.5;
+          const xc = px + (yc - py) * (x - px) / (y - py);
+          hits.push(row * 8192 + 2048 + Math.max(-2040, Math.min(6000, xc)));
+        }
+        px = x; py = y;
+      }
+      hits.sort((p, q) => p - q);
+      for(let n = 0; n + 1 < hits.length; n += 2){
+        const row = Math.floor(hits[n] / 8192);
+        if(Math.floor(hits[n + 1] / 8192) !== row){ n--; continue; }
+        const base = row * 8192 + 2048;
+        const xa = Math.max(0, Math.ceil(hits[n] - base - 0.5)), xb = Math.min(W - 1, Math.floor(hits[n + 1] - base - 0.5));
+        if(xb >= xa) dd.fill(0, row * W + xa, row * W + xb + 1);
+      }
+    }
+  }
+  return (seaCache = {lam0, t: now, f, w: W, h: H, d: dd});
 }
 let unitCache = 0;
 function unitPx(){
