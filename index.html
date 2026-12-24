@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v241</span>
+      <span id="build" class="caps">build 24 dec · v242</span>
     </div>
   </div>
 </div>
@@ -2929,12 +2929,12 @@ function fitCurve(L, w, h, f, scale){
 }
 /* The fixed part: which stretch of the spine, the coasts either side, the
    halfway line between them - or, failing two coasts, a curve down the spine
-   with the coasts' bend. Worked out for a name a quarter of the spine long,
-   whatever the zoom. */
+   with the coasts' bend. Worked out for a name a fifth of the spine long or
+   so, whatever the zoom. */
 function curveGeometry(L){
   const sp = L.sp, acc = L.acc, S = acc[acc.length - 1];
   if(!seaCache && worldMap()) seaMask();
-  const W = S / 4;
+  const W = S / 5.5;
   const wins = [];
   for(let k2 = 0; k2 <= 40; k2++){
     const a0 = (S - W) * k2 / 40, a1 = a0 + W;
