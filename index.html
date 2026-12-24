@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v250</span>
+      <span id="build" class="caps">build 24 dec · v251</span>
     </div>
   </div>
 </div>
@@ -1776,6 +1776,13 @@ function loadHi(){
 /* fetched in advance, once the page has settled, so it is there before the
    first zoom in rather than arriving partway through it */
 window.addEventListener('load', () => {
+  /* the places' name points too, a few at a time while nothing else is on */
+  const todo = Object.values(BY_CODE).filter(e => e.rings && !e.isCap);
+  const later = f => 'requestIdleCallback' in window ? requestIdleCallback(f) : setTimeout(() => f(null), 50);
+  const step = dl => { const until = performance.now() + 8;
+    while(todo.length && (dl ? dl.timeRemaining() > 4 : performance.now() < until)) labelPoint(todo.pop());
+    if(todo.length) later(step); };
+  later(step);
   const go = () => loadHi();
   if('requestIdleCallback' in window) requestIdleCallback(go, {timeout: 3000}); else setTimeout(go, 1500);
 });
@@ -2730,7 +2737,8 @@ function drawLabels(){
       labelNodes.set(e.code, N);
     }
     const t = N.t;
-    const q = e.cll ? project(e.cll[0], e.cll[1]) : e.c;
+    const lp = !e.isCap && worldMap() ? labelPoint(e) : null;
+    const q = lp ? project(lp[0], lp[1]) : e.cll ? project(e.cll[0], e.cll[1]) : e.c;
     t.setAttribute('x', q[0].toFixed(2)); t.setAttribute('y', q[1].toFixed(2));
     const text = LABEL_SHORT[e.name] || e.name;
     if(!t._lines && t.textContent !== text) t.textContent = text;
@@ -2803,6 +2811,62 @@ function drawLabels(){
   labelList.sort((p, q) => q.pri - p.pri);
   sizeLabels();
   declutter();
+}
+/* Where a level name goes: the point of the place's main body with the most
+   room round it - furthest from its edges, with room side to side counted at
+   half, since a name is wider than it is tall. The stored point was the
+   middle of the place's area, which for an L like Mauritania is out in its
+   eastern arm, and for Spain was pulled south by the Canaries. Worked out
+   once, with the place in the middle of the map, kept in longitude and
+   latitude. */
+function labelPoint(e){
+  if(e.labelLL !== undefined) return e.labelLL;
+  e.labelLL = null;
+  if(!e.rings || !e.rings.length) return null;
+  const own = e.cll ? e.cll[0] : 0, A = 0.5;
+  const rings = mainRings(e).map(r => lodOf(r, 0.6).map(p => [wx(wrapLon(p[0] - own), p[1]) * A, wy(p[1])]));
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for(const r of rings) for(const [x, y] of r){ if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y; }
+  if(!(x1 > x0 && y1 > y0)) return null;
+  const inside = (x, y) => { let c = false;
+    for(const r of rings) for(let i = 0, j = r.length - 1; i < r.length; j = i++){
+      const [xi, yi] = r[i], [xj, yj] = r[j];
+      if((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c; };
+  const room = (x, y) => { let d = Infinity;
+    for(const r of rings) for(let i = 0, j = r.length - 1; i < r.length; j = i++){
+      const [ax, ay] = r[j], [bx, by] = r[i], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+      const q = (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2;
+      if(q < d) d = q;
+    }
+    return Math.sqrt(d); };
+  let best = null, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
+  for(let round = 0; round < 4; round++){
+    const N = round ? 8 : 24;
+    for(let i = 0; i <= N; i++) for(let j = 0; j <= N; j++){
+      const x = cx - hw + 2 * hw * i / N, y = cy - hh + 2 * hh * j / N;
+      if(!inside(x, y)) continue;
+      const d = room(x, y);
+      if(!best || d > best[0]) best = [d, x, y];
+    }
+    if(!best) return null;
+    cx = best[1]; cy = best[2]; hw /= 4; hh /= 4;
+  }
+  /* and not the single roomiest point, which sits at one end of a broad
+     stretch (Spain's in the north, where the peninsula is widest), but the
+     middle of all the ground nearly as roomy as that */
+  let sx = 0, sy = 0, n = 0;
+  const M = 30, gx = (x1 - x0) / M, gy = (y1 - y0) / M;
+  for(let i = 0; i <= M; i++) for(let j = 0; j <= M; j++){
+    const x = x0 + gx * i, y = y0 + gy * j;
+    if(inside(x, y) && room(x, y) >= best[0] * 0.75){ sx += x; sy += y; n++; }
+  }
+  let px = best[1], py = best[2];
+  if(n && inside(sx / n, sy / n) && room(sx / n, sy / n) >= best[0] * 0.6){ px = sx / n; py = sy / n; }
+  const lat = latOfY(py);
+  return (e.labelLL = [wrapLon(own + (px / A - 1000) / (PS * RAD * nl(lat * RAD))), lat]);
 }
 /* a name of several words in two lines as near the same length as they go */
 function splitName(text){
