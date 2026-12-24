@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v251</span>
+      <span id="build" class="caps">build 24 dec · v253</span>
     </div>
   </div>
 </div>
@@ -2705,6 +2705,13 @@ const LABEL_SHORT = {
   'Kensington and Chelsea': 'Kensington & Chelsea',
 };
 const labelNodes = new Map();
+const US_ABBR = {Alabama:'AL',Alaska:'AK',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'CO',Connecticut:'CT',Delaware:'DE',
+  Florida:'FL',Georgia:'GA',Hawaii:'HI',Idaho:'ID',Illinois:'IL',Indiana:'IN',Iowa:'IA',Kansas:'KS',Kentucky:'KY',Louisiana:'LA',
+  Maine:'ME',Maryland:'MD',Massachusetts:'MA',Michigan:'MI',Minnesota:'MN',Mississippi:'MS',Missouri:'MO',Montana:'MT',Nebraska:'NE',
+  Nevada:'NV','New Hampshire':'NH','New Jersey':'NJ','New Mexico':'NM','New York':'NY','North Carolina':'NC','North Dakota':'ND',
+  Ohio:'OH',Oklahoma:'OK',Oregon:'OR',Pennsylvania:'PA','Rhode Island':'RI','South Carolina':'SC','South Dakota':'SD',Tennessee:'TN',
+  Texas:'TX',Utah:'UT',Vermont:'VT',Virginia:'VA',Washington:'WA','West Virginia':'WV',Wisconsin:'WI',Wyoming:'WY',
+  'District of Columbia':'DC'};
 let labelDefs = null;
 function drawLabels(){
   const on = k >= LABEL_AT;
@@ -2754,7 +2761,12 @@ function drawLabels(){
         if(Math.abs(p[0] - q[0]) < 400) pts.push(p[0], p[1]);
       }
       L.pts = pts;
+    } else if(!e.isCap && e.d && boardPaths()){
+      const all = e.bpts || (e.bpts = pathPoints(e.d)), step = Math.max(1, Math.ceil(all.length / 600)) * 2, pts = [];
+      for(let i = 0; i + 1 < all.length; i += step) pts.push(all[i], all[i + 1]);
+      L.pts = pts;
     }
+    if(e.isUS && US_ABBR[e.name]){ L.abbr = US_ABBR[e.name]; L.full = text; }
     /* a long, thin place gets a second copy of its name, set along a gentle
        curve through the middle of it - used whenever it fits */
     /* (not Antarctica: drawn as a band along the bottom of the map, its name
@@ -2804,7 +2816,7 @@ function drawLabels(){
     labelNodes.delete(code);
   }
   curveBudget = Infinity;
-  if(worldMap()) buildShoreGrid();
+  if(worldMap()) buildShoreGrid(); else boardSea();
   /* curves still to work out: another pass, in a moment */
   if(curveMore && !curveTimer) curveTimer = setTimeout(()=>{ curveTimer = 0; if(labelList.length) drawLabels(); }, 30);
   /* the bigger the place, the first claim on the room for its name */
@@ -2891,7 +2903,9 @@ function setLines(L, lines){
   lines.forEach((x, i) => {
     const ts = document.createElementNS(NS, 'tspan');
     ts.setAttribute('x', L.x.toFixed(2));
-    ts.setAttribute('dy', i ? '1.15em' : '-0.575em');
+    /* lines spaced a little more than the type is tall: "Greater" and
+       "Manchester" touched at 1.15 */
+    ts.setAttribute('dy', i ? '1.3em' : '-0.65em');
     ts.textContent = x;
     L.el.appendChild(ts);
   });
@@ -3387,7 +3401,7 @@ function declutter(){
     }
     return false;
   };
-  const sea = worldMap() ? seaMask() : null;
+  const sea = worldMap() ? seaMask() : boardSea();
   /* a box over open sea, on the mask: of a grid of points across it, all but
      a corner's worth on water - a coast is rarely square to a name */
   const wet = (x0, y0, x1, y1, lax) => {
@@ -3413,7 +3427,7 @@ function declutter(){
   /* has a coast of its own at all - Andorra and Luxembourg have none, and a
      name in the sea says the place is on it */
   const coastal = (pts) => { for(let n = 0; n < pts.length; n += 2) if(nearSea(pts[n], pts[n + 1])) return true; return false; };
-  for(const L of labelList){
+  const place = (L) => {
     /* Sized by how big the place is on screen now - eight pixels for the
        smallest, up to twelve for the biggest, growing as you zoom in on it, by
        the square root, so a country four times as wide gets a name twice as
@@ -3427,7 +3441,8 @@ function declutter(){
        only just fits, easing up towards half a letter apart for one with a lot
        of room to spare (Russia, India), never switched on or off. */
     const gaps = Math.max(1, L.text.length - 1);
-    const t = L.cap ? 0 : Math.max(0, L.size * scale * 0.6 / w0 - 1);
+    /* (not an abbreviation - "I N" reads as two letters, not a state) */
+    const t = L.cap || L.text === L.abbr ? 0 : Math.max(0, L.size * scale * 0.6 / w0 - 1);
     L.spread = f * 0.45 * t / (1 + t);
     /* Along its curve only once the place is long enough on screen for the
        whole name to follow it - until then it is a speck, and the name sits
@@ -3443,7 +3458,7 @@ function declutter(){
     if(!curved && !L.cap && L.text.includes(' ') && (L.split || (L.split = splitName(L.text)))){
       const split = L.split;
       const w2 = Math.max(...split.map(x => labelWidth(x) * f / LABEL_PX + L.spread * Math.max(0, x.length - 1)));
-      if(w2 < w * 0.8 && w > L.size * scale * (L.e.twoLines ? 0.75 : 0.95)){ lines = 2; w = w2; h = f * 2.35; }
+      if(w2 < w * 0.8 && w > L.size * scale * (L.e.twoLines ? 0.75 : 0.95)){ lines = 2; w = w2; h = f * 2.5; }
       L.e.twoLines = lines === 2;
       setLines(L, lines === 2 ? split : [L.text]);
     }
@@ -3513,7 +3528,7 @@ function declutter(){
          different spot each time. */
       const was3 = L.e.seaLL;
       if(was3 && Math.abs(Math.log(scale / L.e.seaScale)) < 0.06){
-        const q3 = project(was3[0], was3[1]);
+        const q3 = worldMap() ? project(was3[0], was3[1]) : was3;
         if(Math.abs(q3[0] - L.x) < 400){
           const cx = q3[0] * scale, cy = q3[1] * scale;
           const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
@@ -3553,7 +3568,8 @@ function declutter(){
         [, ox, oy, x0, y0, x1, y1] = pick; ox /= scale; oy /= scale; clash = false; L.e.seaDir = pick[7];
         if(pick[0] !== 0 || !was3){
           const lat = latOfY(oy);
-          L.e.seaLL = [wrapLon(lam0 + (ox - 1000) / (PS * RAD * nl(lat * RAD))), lat]; L.e.seaScale = scale;
+          L.e.seaLL = worldMap() ? [wrapLon(lam0 + (ox - 1000) / (PS * RAD * nl(lat * RAD))), lat] : [ox, oy];
+          L.e.seaScale = scale;
         }
       } else L.e.seaLL = null;
       L.sea = !!pick;
@@ -3563,6 +3579,52 @@ function declutter(){
        until zooming in makes room, rather than laid across its neighbours -
        Laos's name over Thailand and Vietnam named nothing. */
     if(!L.sea && !curved && !L.cap && L.pts && w > across * 1.9) clash = true;
+    return {clash, curved, x0, y0, x1, y1, ox, oy};
+  };
+  const setText = (L, text) => {
+    if(L.text === text) return;
+    L.text = text; L.split = undefined;
+    if(L.el._lines){ L.el._lines = null; }
+    L.el.textContent = text;
+  };
+  for(const L of labelList){
+    /* A state's name, when it will not fit its state: out in the water beside
+       it if it is on the coast and there is room there - Massachusetts and
+       Rhode Island off New England - and otherwise its two-letter
+       abbreviation, as on any road atlas, until zooming in gives the whole
+       name room. A name that has fitted keeps fitting a little longer than it
+       took to. */
+    let r;
+    if(L.abbr){
+      const scale2 = scale, f = Math.min(12, Math.max(8, 4.5 + 0.55 * Math.sqrt(L.size * scale2)));
+      const one = labelWidth(L.full) * f / LABEL_PX;
+      const split = L.full.includes(' ') ? splitName(L.full) : null;
+      const two = split ? Math.max(...split.map(x => labelWidth(x) * f / LABEL_PX)) : Infinity;
+      const fits = Math.min(one, two) <= L.size * scale2 * (L.e.lblMode === 'full' ? 1.25 : 1.05);
+      /* and the abbreviation too for a name that fits its state but is
+         crowded off by its neighbours' - Indiana between Illinois and Ohio */
+      const modes = fits ? ['full', 'abbr'] : (sea && L.pts ? ['sea', 'abbr'] : ['abbr']);
+      for(const m of modes){
+        setText(L, m === 'abbr' ? L.abbr : L.full);
+        r = place(L);
+        L.e.lblMode = m;
+        if(m === 'abbr' || (m === 'sea' ? L.sea : !r.clash)) break;
+      }
+      /* an abbreviation crowded by a neighbour's name - RI by Connecticut's -
+         may move a little within its own state to clear it */
+      if(L.e.lblMode === 'abbr' && r.clash && !L.sea && L.pts){
+        const dirs = [];
+        for(const m of [0.15, 0.3, 0.45]) for(const [dx, dy] of [[1, 0], [0, 1], [0, -1], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) dirs.push([dx * m, dy * m]);
+        for(const [dx, dy] of dirs){
+          const ddx = dx * L.size * scale, ddy = dy * L.size * scale, c = [r.x0 + ddx, r.y0 + ddy, r.x1 + ddx, r.y1 + ddy];
+          if(clashes(c[0], c[1], c[2], c[3])) continue;
+          if(!insidePts(L.pts, L.x + ddx / scale, L.y + ddy / scale)) continue;
+          r = {...r, clash: false, x0: c[0], y0: c[1], x1: c[2], y1: c[3], ox: L.x + ddx / scale, oy: L.y + ddy / scale};
+          break;
+        }
+      }
+    } else r = place(L);
+    let {clash, curved, x0, y0, x1, y1, ox, oy} = r;
     if(!L.cap && !curved && (ox !== L.ox || oy !== L.oy)){
       L.ox = ox; L.oy = oy;
       const off = [ox - L.x, oy - L.y];
@@ -3757,8 +3819,13 @@ function seaMask(){
    sideways, by an amount that is exact. Read straight, a stale mask had the
    names out at sea jump about as the map was dragged round. */
 function seaAt(bx, by){
-  const m = seaCache;
+  const m = worldMap() ? seaCache : boardSeaCache;
   if(!m) return -1;
+  if(m.board){
+    const i = Math.floor((bx - m.x0) * m.f), j = Math.floor((by - m.y0) * m.f);
+    if(i < 0 || j < 0 || i >= m.w || j >= m.h) return -1;
+    return m.d[j * m.w + i];
+  }
   const j = Math.floor(by * m.f);
   if(j < 0 || j >= m.h) return -1;
   /* by longitude, so a point that has come round the map's edge since is
@@ -3770,9 +3837,60 @@ function seaAt(bx, by){
 }
 /* a point with open sea right beside it: on a coast */
 function nearSea(bx, by){
-  const c = 1 / seaCache.f;
+  const c = 1 / (worldMap() ? seaCache : boardSeaCache).f;
   for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++) if(seaAt(bx + a * c, by + b * c) === 1) return true;
   return false;
+}
+/* The same for the states and counties games, whose maps are flat and fixed:
+   every state or county and the land round them (Canada and Mexico, Wales,
+   Scotland and France) drawn black on a canvas once, the rest is water - the
+   Atlantic, the Gulf, the Great Lakes, the Channel. Each place's outline is
+   read from its own drawing, and the coasts go in the same grid as the
+   world's, so a name out at sea is held to the same rules. */
+let boardSeaCache = null;
+function boardPaths(){
+  if(S.mode === 'states') return {ctx: US_CTX, list: US_ENTRY};
+  if(S.mode === 'counties') return {ctx: CTY_CTX, list: CTY_ENTRY};
+  return null;
+}
+/* inside a flattened outline (pairs of numbers), by ray crossing */
+function insidePts(pts, x, y){
+  let c = false;
+  for(let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2){
+    const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
+    if((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function pathPoints(d){
+  const nums = d.match(/-?\d+(?:\.\d+)?/g) || [], out = [];
+  for(let i = 0; i + 1 < nums.length; i += 2) out.push(+nums[i], +nums[i + 1]);
+  return out;
+}
+function boardSea(){
+  const B = boardPaths();
+  if(!B) return null;
+  if(boardSeaCache && boardSeaCache.mode === S.mode) return boardSeaCache;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for(const e of B.list){ const b = e.b; if(b[0] < x0) x0 = b[0]; if(b[1] < y0) y0 = b[1]; if(b[2] > x1) x1 = b[2]; if(b[3] > y1) y1 = b[3]; }
+  const padB = (x1 - x0) * 0.25; x0 -= padB; y0 -= padB; x1 += padB; y1 += padB;
+  const f = Math.min(1.5, 1600 / (x1 - x0)), W = Math.ceil((x1 - x0) * f), H = Math.ceil((y1 - y0) * f);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', {willReadFrequently: true});
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.setTransform(f, 0, 0, f, -x0 * f, -y0 * f);
+  g.fillStyle = '#000';
+  try { g.fill(new Path2D(B.ctx), 'evenodd'); } catch(err) {}
+  for(const e of B.list) try { g.fill(new Path2D(e.d), 'evenodd'); } catch(err) {}
+  const px = g.getImageData(0, 0, W, H).data, dd = new Uint8Array(W * H);
+  for(let i = 0; i < dd.length; i++) dd[i] = px[i * 4] > 128 ? 1 : 0;
+  /* the shore grid: each place's own outline, and the land round them as
+     nobody's */
+  const grid = new Map(), put = (x, y, tag) => { const kk = Math.floor(x / SHORE_CELL) * 100003 + Math.floor(y / SHORE_CELL); let bk = grid.get(kk); if(!bk) grid.set(kk, bk = []); bk.push(x, y, tag); };
+  for(const e of B.list){ const pts = e.bpts || (e.bpts = pathPoints(e.d)); for(let i = 0; i < pts.length; i += 2) put(pts[i], pts[i + 1], e.code); }
+  const cp = pathPoints(B.ctx); for(let i = 0; i < cp.length; i += 2) put(cp[i], cp[i + 1], '~ctx');
+  shoreGrid = grid;
+  return (boardSeaCache = {board: true, mode: S.mode, x0, y0, f, w: W, h: H, d: dd});
 }
 let unitCache = 0;
 function unitPx(){

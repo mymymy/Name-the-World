@@ -40,7 +40,22 @@ for(const e of ents){
   let f = byName.get(e.name) || byA3.get(e.code), how = 'id';
   if(!f){ how = 'geo'; f = feats.find(ff => ringsOf(ff).some(r => inRing(r, e.cll[0], e.cll[1]))); }
   if(!f){ report.push(e.code+' '+e.name+' NOMATCH'); continue; }
-  const rings = ringsOf(f);
+  let rings = ringsOf(f);
+  /* Natural Earth's Morocco takes in Western Sahara, which is a place of its
+     own here: cut at the 27°40' parallel, the border Western Sahara's own
+     outline has, so the two meet without a seam */
+  if(e.code === 'MAR'){
+    const cut = 27.667, clip = r => { const out = [];
+      for(let i = 0; i < r.length; i++){ const p = r[i], q = r[(i + 1) % r.length], pin = p[1] >= cut, qin = q[1] >= cut;
+        if(pin) out.push(p);
+        if(pin !== qin){ const t = (cut - p[1]) / (q[1] - p[1]); out.push([p[0] + t * (q[0] - p[0]), cut]); } }
+      return out; };
+    rings = rings.map(clip).filter(r => r.length >= 4);
+    out[e.code] = rings.map(r => { const s2 = dp(r.map(p=>[p[0]*Math.cos(p[1]*Math.PI/180), p[1]]), TOL);
+      const keepSet = new Set(s2.map(q=>q.join(','))); const rr = r.filter(p=>keepSet.has([p[0]*Math.cos(p[1]*Math.PI/180),p[1]].join(',')));
+      let px=0, py=0; return rr.map(p=>{ const x=Math.round(p[0]*DIV), y=Math.round(p[1]*DIV); const t=(x-px)+','+(y-py); px=x; py=y; return t; }).join(';'); });
+    continue;
+  }
   let lo=180,hi=-180,la=90,lb=-90; for(const r of rings) for(const [x,y] of r){ if(x<lo)lo=x; if(x>hi)hi=x; if(y<la)la=y; if(y>lb)lb=y; }
   const [elo,ehi,ela,elb] = e.box; const ix = Math.max(0, Math.min(hi,ehi)-Math.max(lo,elo)), iy = Math.max(0, Math.min(lb,elb)-Math.max(la,ela));
   const ua = (hi-lo)*(lb-la) + (ehi-elo)*(elb-ela) - ix*iy, ratio = ua > 0 ? ix*iy/ua : 0;
