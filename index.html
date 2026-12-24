@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v238</span>
+      <span id="build" class="caps">build 24 dec · v239</span>
     </div>
   </div>
 </div>
@@ -2973,7 +2973,10 @@ function fitCurveNow(L, w, h, f, scale){
   const used = [0, 1].map(k3 => {
     const coast = near[k3][1].filter(Boolean), all = near[k3][0].filter(Boolean);
     const pts = coast.length >= 4 ? coast : all.length >= 4 ? all : null;
-    return pts && {pts, coast: pts === coast, fit: quadFit(pts), n: pts.length, bins: pts === coast ? near[k3][1] : near[k3][0]};
+    /* and only as far as its own points go: past the end of the Gulf coast
+       a curve fitted to it would simply carry on, up into the United States */
+    return pts && {pts, coast: pts === coast, fit: quadFit(pts), n: pts.length, bins: pts === coast ? near[k3][1] : near[k3][0],
+      lo: Math.min(...pts.map(q => q[0])) - 1 / NB, hi: Math.max(...pts.map(q => q[0])) + 1 / NB};
   }).filter(x => x && x.fit);
   const wsum = used.reduce((t, x) => t + x.n, 0);
   let R = used.length ? used.reduce((t, x) => t + x.fit[2] * x.n, 0) / wsum : spineFit[2];
@@ -3003,8 +3006,8 @@ function fitCurveNow(L, w, h, f, scale){
   const toB = (u, v) => [mx + u * cF - v * sF, my + u * sF + v * cF];
   let midline = null, uc0 = toF(sp[ic][0], sp[ic][1])[0];
   if(mids.length >= 3){
-    const NS = 60, curveOf = fit => { const pts = []; for(let i = 0; i <= NS; i++){ const wv = -1 + 2 * i / NS; pts.push([um + wv * H, fit[0] + fit[1] * wv + fit[2] * wv * wv]); } return pts; };
-    const CA = curveOf(used[0].fit), CB = curveOf(used[1].fit), out = [];
+    const NS = 60, curveOf = x => { const pts = [], f2 = x.fit; for(let i = 0; i <= NS; i++){ const wv = x.lo + (x.hi - x.lo) * i / NS; pts.push([um + wv * H, f2[0] + f2[1] * wv + f2[2] * wv * wv]); } return pts; };
+    const CA = curveOf(used[0]), CB = curveOf(used[1]), out = [];
     /* distance to a curve (as its sampled polyline), and whether the nearest
        point is one of its ends - past an end the curve has simply run out */
     const near2 = (C, x, y) => { let bd = Infinity, bi = 0;
@@ -3128,7 +3131,7 @@ function drawLabelLab(){
         line(L.sp.slice(D.i0, D.i1 + 1), '#2a5bd7', 3);
         for(const s2 of D.used){
           for(const [wv, v] of s2.pts){ const u = D.um + wv * D.H; dot(D.mx + u * D.cF - v * D.sF, D.my + u * D.sF + v * D.cF, s2.coast ? '#c0392b' : '#8e44ad'); }
-          const cpts = []; for(let i = 0; i <= 20; i++) cpts.push(D.side(s2.fit, -1 + i / 10));
+          const cpts = []; for(let i = 0; i <= 20; i++) cpts.push(D.side(s2.fit, s2.lo + (s2.hi - s2.lo) * i / 20));
           line(cpts, s2.coast ? '#c0392b' : '#8e44ad', 1.5);
         }
         if(L.mids) for(const [wv, v] of L.mids){ const u = D.um + wv * D.H; dot(D.mx + u * D.cF - v * D.sF, D.my + u * D.sF + v * D.cF, '#111'); }
