@@ -26,6 +26,13 @@ Two had changed since that package was made and come from elsewhere: Syria's
 2025 flag is drawn by hand, and Kyrgyzstan's 2023 flag is `flag-icons`'s, widened
 to 5:3. Afghanistan is the tricolour, as the UN still has it.
 
+`geo-hi.json` holds finer coasts and borders, drawn only once the map is zoomed
+in past four times: Natural Earth's 1:10m countries (public domain), simplified
+to about 0.008° and matched to the game's own countries by
+`tools/build-geo-hi.mjs`. It is fetched the first time it is needed and
+precached. Taps are still worked out from the game's own outlines, so it changes
+the look of the map close in and nothing about the play.
+
 ## lab/
 
 Side experiments, not part of the game.

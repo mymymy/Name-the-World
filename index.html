@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v248</span>
+      <span id="build" class="caps">build 24 dec · v249</span>
     </div>
   </div>
 </div>
@@ -1755,6 +1755,31 @@ const EDGE_PX = 2;
    zoom - so anything that reasons about a dot's size must read that and not
    this, which is only the value in the markup until the first draw. */
 const DOT_R = 4;
+/* Closer in, the coasts and borders are drawn from finer outlines - Natural
+   Earth at 1:10 million rather than 1:50 million, simplified to a few hundred
+   metres - fetched the first time the map is zoomed that far and kept. Only
+   the drawing uses them: what a tap answers to is worked out from the outlines
+   the game was built on, so nothing about the play changes. A place with no
+   finer outline that matches it safely (Morocco, whose one takes in Western
+   Sahara) keeps its own. */
+const HI_AT = 4;
+let hiData = null, hiState = 0;
+function hiRings(e){
+  if(k < HI_AT) return null;
+  if(!hiState && worldMap()){
+    hiState = 1;
+    fetch('geo-hi.json').then(r => r.ok ? r.json() : null).then(j => {
+      hiData = j; hiState = 2;
+      if(j && worldMap() && k >= HI_AT){ drawWorld(); }
+    }).catch(() => { hiState = 0; });
+  }
+  if(!hiData) return null;
+  if(e.hiRings === undefined){
+    const strs = hiData.rings[e.code];
+    e.hiRings = strs ? strs.map(x => decodeRing(x, hiData.div)) : null;
+  }
+  return e.hiRings;
+}
 function drawWorld(){
   /* the same floor in board units, which is what the geometry is measured in */
   const uu = k * unitPx();
@@ -1788,7 +1813,7 @@ function drawWorld(){
       e.at = null; e.lifted = false;
       continue;
     }
-    const d = e.held ? heldPath(e, minU) : e.rings.map(r=>ringPath(lodOf(r, lod), 0)).join('');
+    const d = e.held ? heldPath(e, minU) : (hiRings(e) || e.rings).map(r=>ringPath(lodOf(r, lod), 0)).join('');
     if(!e.held) e.at = outerPoints(e, uu, win);
     p.setAttribute('d', d); h.setAttribute('d', d);
     if(e.code === selShape()) setSelRing(d);      // it moves with the map like the rest
@@ -2699,7 +2724,8 @@ function drawLabels(){
     const q = e.cll ? project(e.cll[0], e.cll[1]) : e.c;
     t.setAttribute('x', q[0].toFixed(2)); t.setAttribute('y', q[1].toFixed(2));
     const text = LABEL_SHORT[e.name] || e.name;
-    if(t.textContent !== text) t.textContent = text;
+    if(!t._lines && t.textContent !== text) t.textContent = text;
+    if(t._lines) for(const ts of t.children) ts.setAttribute('x', q[0].toFixed(2));
     const L = {e, el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
     /* its outline, a few hundred points of it, for a name set out to sea to
        stay up against its own coast */
@@ -2768,6 +2794,34 @@ function drawLabels(){
   labelList.sort((p, q) => q.pri - p.pri);
   sizeLabels();
   declutter();
+}
+/* a name of several words in two lines as near the same length as they go */
+function splitName(text){
+  const words = text.split(' ');
+  let best = null;
+  for(let i = 1; i < words.length; i++){
+    const a = words.slice(0, i).join(' '), b = words.slice(i).join(' ');
+    /* not "St / Lucia", or a line that is only "&" - each line a word or more
+       of its own */
+    if(a.replace(/&/g, '').trim().length < 4 || b.replace(/&/g, '').trim().length < 4) continue;
+    const m = Math.max(labelWidth(a), labelWidth(b));
+    if(!best || m < best[0]) best = [m, a, b];
+  }
+  return best ? [best[1], best[2]] : false;
+}
+/* set a name as one line or as two, centred on its point */
+function setLines(L, lines){
+  const key = lines.join('\n');
+  if((L.el._lines || L.text) === key) return;
+  if(lines.length === 1){ L.el._lines = null; L.el.textContent = lines[0]; return; }
+  L.el._lines = key; L.el.textContent = '';
+  lines.forEach((x, i) => {
+    const ts = document.createElementNS(NS, 'tspan');
+    ts.setAttribute('x', L.x.toFixed(2));
+    ts.setAttribute('dy', i ? '1.15em' : '-0.575em');
+    ts.textContent = x;
+    L.el.appendChild(ts);
+  });
 }
 /* How much a place's name matters when there is not room for every one: its
    size - a country's area, a county's box - and for a city, its country's. */
@@ -3293,7 +3347,8 @@ function declutter(){
        big, not four times. A city's name stays at the standard size. */
     const f = L.cap ? LABEL_PX
       : Math.min(12, Math.max(8, 4.5 + 0.55 * Math.sqrt(L.size * scale)));
-    const w0 = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
+    const w0 = labelWidth(L.text) * f / LABEL_PX;
+    let h = f * 1.2;
     /* Letter spacing, on one scale for every name, curved or level, by how
        many times over the place could hold its name: nothing for a name that
        only just fits, easing up towards half a letter apart for one with a lot
@@ -3305,15 +3360,30 @@ function declutter(){
        whole name to follow it - until then it is a speck, and the name sits
        level. */
     const curved = !!L.sp && fitCurve(L, w0, h, f, scale);
-    const w = curved ? w0 : w0 + L.spread * gaps;
+    let w = curved ? w0 : w0 + L.spread * gaps;
     if(!L.cap && !curved) L.el.style.letterSpacing = ((L.spread + f * 0.06) / scale).toFixed(4) + 'px';
+    /* A name of more than one word goes on two lines when it is too wide for
+       its place on one and two lines make it plainly narrower - "United /
+       States" in the width of the country rather than across Canada's border.
+       Once on two lines it stays there a little longer than it went to them. */
+    let lines = 1;
+    if(!curved && !L.cap && L.text.includes(' ') && (L.split || (L.split = splitName(L.text)))){
+      const split = L.split;
+      const w2 = Math.max(...split.map(x => labelWidth(x) * f / LABEL_PX + L.spread * Math.max(0, x.length - 1)));
+      if(w2 < w * 0.8 && w > L.size * scale * (L.e.twoLines ? 0.75 : 0.95)){ lines = 2; w = w2; h = f * 2.35; }
+      L.e.twoLines = lines === 2;
+      setLines(L, lines === 2 ? split : [L.text]);
+    }
     L.e.wasCurved = curved;
     /* a name with a line that does not fit its curve just now sits level on
        the middle of that line - where the curved one would be - so going
        from one to the other changes its shape, not where it is */
     if(!curved && L.geo && !L.cap){
       const cpt = L.geo.line[L.geo.im];
-      if(L.x !== cpt[0] || L.y !== cpt[1]){ L.x = cpt[0]; L.y = cpt[1]; L.el.setAttribute('x', L.x.toFixed(2)); L.el.setAttribute('y', L.y.toFixed(2)); }
+      if(L.x !== cpt[0] || L.y !== cpt[1]){
+        L.x = cpt[0]; L.y = cpt[1]; L.el.setAttribute('x', L.x.toFixed(2)); L.el.setAttribute('y', L.y.toFixed(2));
+        if(L.el._lines) for(const ts of L.el.children) ts.setAttribute('x', L.x.toFixed(2));
+      }
     }
     L.on = curved ? L.cel : L.el;
     const other = curved ? L.el : L.cel;
@@ -3379,6 +3449,7 @@ function declutter(){
              at each step of a drag as the map slid it back and forth across. */
           const hx2 = (b1 - b0) * 0.12 + 2, hy2 = (c1 - c0) * 0.2 + 1;
           if(wet(b0 + pad, c0, b1 - pad, c1, true) && hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h, true) &&
+             shoreIn((b0 + pad + hx2) / scale, (c0 + hy2) / scale, (b1 - pad - hx2) / scale, (c1 - hy2) / scale) === 0 &&
              !clashes(b0 + hx2, c0 + hy2, b1 - hx2, c1 - hy2) &&
              nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale, 1.05))
             pick = [0, cx, cy, b0, c0, b1, c1, L.e.seaDir];
@@ -3396,6 +3467,7 @@ function declutter(){
           const cx = ax + dx * t + Math.sign(dx) * w / 2, cy = ay + dy * t + Math.sign(dy) * h / 2;
           const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
           if(!wet(b0 + pad, c0, b1 - pad, c1)) continue;
+          if(shoreIn((b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale) > 0) continue;
           if(!hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h)) break;
           if(clashes(b0, c0, b1, c1)) continue;
           if(!nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale)) continue;
@@ -3495,7 +3567,7 @@ function nearestIsOwn(code, x0, y0, x1, y1, reach, ratio = 0.8){
      until it finds the place's own coast, so an end a little further out
      than the first look is not counted against it (that had Tonga's and
      Cape Verde's names going on and off). */
-  const ym = (y0 + y1) / 2;
+  const ym = (y0 + y1) / 2, res = [];
   for(const x of [x0, (x0 + x1) / 2, x1]){
     let own = Infinity, other = Infinity;
     for(let R = reach, tries = 0; own === Infinity && tries < 4; R *= 2, tries++){
@@ -3511,9 +3583,26 @@ function nearestIsOwn(code, x0, y0, x1, y1, reach, ratio = 0.8){
       }
     }
     if(own === Infinity) return false;
-    if(!(Math.sqrt(own) < Math.sqrt(other) * ratio)) return false;
+    res.push([Math.sqrt(own), Math.sqrt(other)]);
   }
-  return true;
+  /* the end furthest from its own coast may be somewhat nearer another - a
+     name beside a small island in a chain reaches towards the next one -
+     but not most of the way to it, as South Korea's did to Japan */
+  res.sort((p, q) => p[0] - q[0]);
+  return res.every(([o, t], i) => o < t * (i === 2 ? ratio * 1.6 : ratio));
+}
+/* How many coastline points of any country lie inside a box - the sea mask is
+   coarse, a few kilometres a cell, and close in a small island can fall
+   between its cells and have a name written across it */
+function shoreIn(x0, y0, x1, y1){
+  if(!shoreGrid) return 0;
+  let n = 0;
+  for(let i = Math.floor(x0 / SHORE_CELL); i <= Math.floor(x1 / SHORE_CELL); i++)
+    for(let j = Math.floor(y0 / SHORE_CELL); j <= Math.floor(y1 / SHORE_CELL); j++){
+      const bk = shoreGrid.get(i * 100003 + j); if(!bk) continue;
+      for(let m = 0; m < bk.length; m += 3) if(bk[m] >= x0 && bk[m] <= x1 && bk[m + 1] >= y0 && bk[m + 1] <= y1) n++;
+    }
+  return n;
 }
 /* the ways out to sea, best first: beside, then the corners, then above and
    below - each with what it costs over the distance, in line heights */
