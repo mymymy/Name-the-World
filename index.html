@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v234</span>
+      <span id="build" class="caps">build 24 dec · v235</span>
     </div>
   </div>
 </div>
@@ -1151,8 +1151,11 @@ function snapshot(){
    every place already named, to look over the map as it ends up: the names on
    it, where they sit, which give way. Nothing of it is kept or sent, so your own
    game and the board are left as they were. */
+/* ?labels - the label sandbox: the world with every place named, and drawn
+   over it how each name was placed. See drawLabelLab. */
+const LABELLAB = /[?&]labels(?:$|[=&])/.test(location.search);
 const ALLNAMED = (location.search.match(/[?&]allnamed(?:=([a-z]+))?/) || [])[0] !== undefined
-  ? ((location.search.match(/[?&]allnamed=([a-z]+)/) || [])[1] || 'world') : null;
+  ? ((location.search.match(/[?&]allnamed=([a-z]+)/) || [])[1] || 'world') : (LABELLAB ? 'world' : null);
 function save(){
   if(!store || ALLNAMED) return;
   clearTimeout(saveTimer);
@@ -2627,12 +2630,12 @@ function buildMap(){
 
 /* names printed on the map, for places already settled */
 const LABEL_AT = 2.2;
-const LABEL_PX = 10.5;                 // on screen, whatever the zoom
+const LABEL_PX = 10;                 // on screen, whatever the zoom
 let labelList = [];
 function drawLabels(){
   const on = k >= LABEL_AT;
   layerLabels.classList.toggle('hide', !on);
-  if(!on){ layerLabels.textContent = ''; labelList = []; return; }
+  if(!on){ layerLabels.textContent = ''; labelList = []; const lab = document.getElementById('labellab'); if(lab) lab.textContent = ''; return; }
   const want = targets().filter(e=>{
     const a = S.ans[e.code];
     return a && (a.ok || a.told) && (e.c || e.cll);
@@ -2643,7 +2646,7 @@ function drawLabels(){
   const defs = document.createElementNS(NS, 'defs');
   frag.appendChild(defs);
   const win = viewWindow();
-  curveBudget = performance.now() + 12; curveMore = false;
+  curveBudget = performance.now() + 20; curveMore = false;
   want.forEach(e=>{
     const t = document.createElementNS(NS,'text');
     const q = e.cll ? project(e.cll[0], e.cll[1]) : e.c;
@@ -2654,7 +2657,7 @@ function drawLabels(){
     const text = e.name.length > 18 ? e.name.slice(0,17) + '\u2026' : e.name;
     t.textContent = text;
     frag.appendChild(t);
-    const L = {el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
+    const L = {e, el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
     /* its outline, a few hundred points of it, for a name set out to sea to
        stay up against its own coast */
     if(!e.isCap && e.rings && worldMap()){
@@ -2885,8 +2888,8 @@ function fitCurveNow(L, w, h, f, scale){
   const extra = Math.max(0, Math.min(f * 0.5, (S * scale * 0.4 - w) / gaps));
   const T = (w + extra * gaps) / scale, W = T * 1.12;
   if(W > S * 0.92) return false;
-  const need = h * 0.6 / scale;
-  let best = null;
+  const need = h * 0.4 / scale;
+  const wins = [];
   for(let k2 = 0; k2 <= 40; k2++){
     const a0 = (S - W) * k2 / 40, a1 = a0 + W;
     let i0 = 0; while(i0 < acc.length - 1 && acc[i0] < a0) i0++;
@@ -2897,39 +2900,92 @@ function fitCurveNow(L, w, h, f, scale){
     if(low < need) continue;
     const ang = Math.atan2(sp[i1][1] - sp[i0][1], sp[i1][0] - sp[i0][0]);
     if(Math.abs(ang) > (LABEL_TILT + 10) * RAD) continue;
-    const score = low - Math.abs((a0 + a1) / 2 - S / 2) * 0.08;
-    if(!best || score > best[0]) best = [score, i0, i1, ang];
+    wins.push([low - Math.abs((a0 + a1) / 2 - S / 2) * 0.08, i0, i1, (a0 + a1) / 2 / S]);
   }
-  if(!best) return false;
-  /* the bend is read from twice that length of spine round it, so it is the
-     curve of the body of the place - Mexico's sweep from Sonora round to the
-     isthmus - and not of whatever kink the name happens to sit on */
+  if(!wins.length) return false;
+  let best = wins.reduce((p, q) => q[0] > p[0] ? q : p);
+  /* where it was last time, if that is nearly as good - names stay put as
+     the map is dragged, rather than hopping between two spots that score
+     about the same */
+  const was = L.e.lblAt;
+  if(was !== undefined){
+    const near = wins.reduce((p, q) => Math.abs(q[3] - was) < Math.abs(p[3] - was) ? q : p);
+    if(Math.abs(near[3] - was) < 0.04 && near[0] >= best[0] - Math.abs(best[0]) * 0.2 - need) best = near;
+  }
+  L.e.lblAt = best[3];
+  /* the line is read from twice that length of the place round it, so it is
+     the run of the body of the place - Mexico's from Sonora to the isthmus -
+     and not of whatever kink the name happens to sit on */
   const ac = (acc[best[1]] + acc[best[2]]) / 2;
-  let i0 = 0; while(i0 < acc.length - 1 && acc[i0] < ac - W) i0++;
-  let i1 = i0; while(i1 < acc.length - 1 && acc[i1] < ac + W) i1++;
+  let i0 = 0; while(i0 < acc.length - 1 && acc[i0] < ac - W * 1.5) i0++;
+  let i1 = i0; while(i1 < acc.length - 1 && acc[i1] < ac + W * 1.5) i1++;
   let ic = i0; while(ic < i1 && acc[ic] < ac) ic++;
-  let F = Math.atan2(sp[i1][1] - sp[i0][1], sp[i1][0] - sp[i0][0]);
+  /* set along the line between the ends of the name's own stretch */
+  let j0 = 0; while(j0 < acc.length - 1 && acc[j0] < ac - W / 2) j0++;
+  let j1 = j0; while(j1 < acc.length - 1 && acc[j1] < ac + W / 2) j1++;
+  let F = Math.atan2(sp[j1][1] - sp[j0][1], sp[j1][0] - sp[j0][0]);
   if(Math.abs(F) < 12 * RAD) F = 0;
   else if(Math.abs(F) > LABEL_TILT * RAD) F = Math.sign(F) * LABEL_TILT * RAD;
   const cF = Math.cos(F), sF = Math.sin(F);
   const mx = (sp[i0][0] + sp[i1][0]) / 2, my = (sp[i0][1] + sp[i1][1]) / 2;
+  const toF = (x, y) => [(x - mx) * cF + (y - my) * sF, -(x - mx) * sF + (y - my) * cF];
   const fp = [];
-  for(let i = i0; i <= i1; i++){ const x = sp[i][0] - mx, y = sp[i][1] - my; fp.push([x * cF + y * sF, -x * sF + y * cF]); }
+  for(let i = i0; i <= i1; i++) fp.push(toF(sp[i][0], sp[i][1]));
   let ulo = Infinity, uhi = -Infinity;
   for(const q of fp){ if(q[0] < ulo) ulo = q[0]; if(q[0] > uhi) uhi = q[0]; }
   const um = (ulo + uhi) / 2, H = (uhi - ulo) / 2;
   if(!(H > 0)) return false;
-  let s0 = 0, s2 = 0, s4 = 0, t0 = 0, t2 = 0;
-  for(const [u0, v] of fp){ const u = (u0 - um) / H; s0++; s2 += u*u; s4 += u*u*u*u; t0 += v; t2 += v*u*u; }
-  const D = s0 * s4 - s2 * s2;
-  if(!D) return false;
-  const P = (t0 * s4 - t2 * s2) / D;
-  let R = (s0 * t2 - s2 * t0) / D;
-  if(Math.abs(R) > 2 * H / 9) R = Math.sign(R) * 2 * H / 9;
-  if(Math.abs(R) < 2 * H / 40) R = (R < 0 ? -1 : 1) * 2 * H / 40;
+  const spineFit = quadFit(fp.map(([u, v]) => [(u - um) / H, v]));
+  if(!spineFit) return false;
+  /* The bend. Not from the spine: a middle line wanders - Mexico's swings
+     one way down from Sonora and back the other way into the isthmus, so it
+     has no clear bend at all. What the eye goes by is the coasts. Both of
+     Mexico's sweep the same way, the Pacific and the Gulf, and a name set
+     between them takes the same sweep. So the outline either side of the
+     spine is fitted with a curve of its own - its coast where it has one
+     there, its border where it has none - and the name is given the bend the
+     two have on average, set down the middle between them. */
+  if(L.coastFor !== seaCache && seaCache){
+    L.coastFor = seaCache;
+    L.coastPt = new Uint8Array(L.pts.length / 2);
+    for(let n = 0; n < L.pts.length; n += 2) L.coastPt[n / 2] = nearSea(L.pts[n], L.pts[n + 1]) ? 1 : 0;
+  }
+  /* Each side is taken as the eye takes it: in ten slices along the stretch,
+     the edge nearest the middle in each - so an island offshore, or Baja
+     beyond the Gulf of California, does not count - and a side's coast
+     wherever it has one in enough slices, its border if not. */
+  const NB = 10, near = [0, 1].map(() => [Array(NB).fill(null), Array(NB).fill(null)]);
+  for(let n = 0; n < L.pts.length; n += 2){
+    const [u, v] = toF(L.pts[n], L.pts[n + 1]);
+    if(u < ulo || u > uhi) continue;
+    const wv = (u - um) / H, mid = spineFit[0] + spineFit[1] * wv + spineFit[2] * wv * wv;
+    const side = v > mid ? 1 : 0, bin = Math.min(NB - 1, Math.floor((wv + 1) / 2 * NB)), gap = Math.abs(v - mid);
+    const isC = L.coastPt && L.coastPt[n / 2] ? 1 : 0;
+    for(const kind of isC ? [0, 1] : [0]){
+      const cur = near[side][kind][bin];
+      if(!cur || gap < cur[2]) near[side][kind][bin] = [wv, v, gap];
+    }
+  }
+  const used = [0, 1].map(k3 => {
+    const coast = near[k3][1].filter(Boolean), all = near[k3][0].filter(Boolean);
+    const pts = coast.length >= 4 ? coast : all.length >= 4 ? all : null;
+    return pts && {pts, coast: pts === coast, fit: quadFit(pts), n: pts.length};
+  }).filter(x => x && x.fit);
+  const wsum = used.reduce((t, x) => t + x.n, 0);
+  let R = used.length ? used.reduce((t, x) => t + x.fit[2] * x.n, 0) / wsum : spineFit[2];
+  /* held to a gentle bend over the name's own length: its middle at most a
+     ninth of that off the straight, and at least a fortieth */
+  const hl0 = W / 2, k4 = (H / hl0) * (H / hl0);
+  if(Math.abs(R) > 2 * hl0 / 9 * k4) R = Math.sign(R) * 2 * hl0 / 9 * k4;
+  if(Math.abs(R) < 2 * hl0 / 40 * k4) R = (R < 0 ? -1 : 1) * 2 * hl0 / 40 * k4;
+  /* set down the spine with that bend: the rest of the curve refitted to it */
+  let sv = 0, sw = 0, sw2 = 0, swv = 0;
+  for(const [u0, v] of fp){ const wv = (u0 - um) / H, r = v - R * wv * wv; sv += r; sw += wv; sw2 += wv * wv; swv += wv * r; }
+  const nf = fp.length, Dl = nf * sw2 - sw * sw;
+  const Q = Dl ? (nf * swv - sw * sv) / Dl : 0, P = (sv - Q * sw) / nf;
   /* the name's own stretch of that curve, centred where it was placed */
-  const uc = (sp[ic][0] - mx) * cF + (sp[ic][1] - my) * sF, hl = W / 2;
-  const at = u => { const wv = (u - um) / H, v = P + R * wv * wv; return [mx + u * cF - v * sF, my + u * sF + v * cF]; };
+  const uc = toF(sp[ic][0], sp[ic][1])[0], hl = W / 2;
+  const at = u => { const wv = (u - um) / H, v = P + Q * wv + R * wv * wv; return [mx + u * cF - v * sF, my + u * sF + v * cF]; };
   const a = at(uc - hl), m = at(uc), b = at(uc + hl);
   if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > (LABEL_TILT + 5) * RAD) return false;
   const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
@@ -2937,7 +2993,69 @@ function fitCurveNow(L, w, h, f, scale){
   if(d !== L.d){ L.d = d; L.path.setAttribute('d', d); }
   L.bz = [a, c, b]; L.blen = bezLen(a, c, b);
   L.extra = extra; L.tlen = T * scale;
+  if(LABELLAB) L.dbg = {i0, i1, cF, sF, mx, my, um, H, used, spineR: spineFit[2], R,
+    curve: u => at(u), side: (fit, wv) => { const u = um + wv * H, v = fit[0] + fit[1] * wv + fit[2] * wv * wv; return [mx + u * cF - v * sF, my + u * sF + v * cF]; }};
   return L.blen * scale >= w * 1.05;
+}
+/* least squares v = a + b w + c w^2 */
+function quadFit(pts){
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0;
+  for(const [w, v] of pts){ const w2 = w * w; s0++; s1 += w; s2 += w2; s3 += w2 * w; s4 += w2 * w2; t0 += v; t1 += v * w; t2 += v * w2; }
+  const det3 = (a, b, c, d, e, f, g, h, i) => a*(e*i - f*h) - b*(d*i - f*g) + c*(d*h - e*g);
+  const D = det3(s0, s1, s2, s1, s2, s3, s2, s3, s4);
+  if(!D) return null;
+  return [det3(t0, s1, s2, t1, s2, s3, t2, s3, s4) / D, det3(s0, t0, s2, s1, t1, s3, s2, t2, s4) / D, det3(s0, s1, t0, s1, s2, t1, s2, s3, t2) / D];
+}
+/* The label sandbox, ?labels: drawn over the map, how each name was placed.
+   Thin blue, a place's spine - the line down its middle that keeps furthest
+   from the coast. Thick blue, the stretch of it the name's line is read from.
+   Red, the outline either side of the spine that gives the bend - dots for
+   the points used (coast where there is one there, else border), a line for
+   the curve fitted to them. Dark dashes, the curve the name is set on. Orange,
+   a name moved out to sea: from where it would have been to where it went.
+   Drawn after every layout, a moment after the map stops moving. */
+let labelLabTimer = 0;
+function drawLabelLab(){
+  let g = document.getElementById('labellab');
+  if(!g){
+    g = document.createElementNS(NS, 'g'); g.id = 'labellab';
+    layerLabels.parentNode.insertBefore(g, layerLabels.nextSibling);
+    const key = document.createElement('div');
+    key.style.cssText = 'position:fixed;left:8px;bottom:70px;z-index:50;background:rgba(255,255,255,.9);border-radius:6px;padding:6px 8px;font:11px/1.4 system-ui,sans-serif;color:#222;max-width:60vw;pointer-events:none';
+    key.innerHTML = '<b>Label sandbox</b><br><span style="color:#2a5bd7">thin blue</span> spine · <span style="color:#2a5bd7">thick</span> stretch the line is read from<br><span style="color:#c0392b">red</span> coasts (dots) and their fitted curves<br>dashes: the name\u2019s curve · <span style="color:#d9822b">orange</span>: moved out to sea';
+    document.body.appendChild(key);
+  }
+  g.textContent = '';
+  clearTimeout(labelLabTimer);
+  labelLabTimer = setTimeout(()=>{
+    const scale = k * unitPx(), px = 1 / scale;
+    const line = (pts, col, wd, dash) => {
+      if(pts.length < 2) return;
+      const q = document.createElementNS(NS, 'path');
+      q.setAttribute('d', 'M' + pts.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L'));
+      q.setAttribute('style', `fill:none;stroke:${col};stroke-width:${wd};vector-effect:non-scaling-stroke;opacity:.85${dash ? ';stroke-dasharray:4 3' : ''}`);
+      g.appendChild(q);
+    };
+    const dot = (x, y, col) => { const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', x.toFixed(2)); c.setAttribute('cy', y.toFixed(2)); c.setAttribute('r', (1.6 * px).toFixed(3));
+      c.setAttribute('fill', col); g.appendChild(c); };
+    for(const L of labelList){
+      if(L.sp) line(L.sp, '#2a5bd7', 1);
+      const D = L.on === L.cel && L.dbg;
+      if(D){
+        line(L.sp.slice(D.i0, D.i1 + 1), '#2a5bd7', 3);
+        for(const s2 of D.used){
+          for(const [wv, v] of s2.pts){ const u = D.um + wv * D.H; dot(D.mx + u * D.cF - v * D.sF, D.my + u * D.sF + v * D.cF, s2.coast ? '#c0392b' : '#8e44ad'); }
+          const cpts = []; for(let i = 0; i <= 20; i++) cpts.push(D.side(s2.fit, -1 + i / 10));
+          line(cpts, s2.coast ? '#c0392b' : '#8e44ad', 1.5);
+        }
+        const [a, c, b] = L.bz, bz = [];
+        for(let i = 0; i <= 20; i++){ const t = i / 20, s3 = 1 - t; bz.push([s3*s3*a[0] + 2*s3*t*c[0] + t*t*b[0], s3*s3*a[1] + 2*s3*t*c[1] + t*t*b[1]]); }
+        line(bz, '#222', 1.5, true);
+      }
+      if(L.sea && L.shown) line([[L.x, L.y], [L.ox, L.oy]], '#d9822b', 1.5);
+    }
+  }, 150);
 }
 /* length of a quadratic curve, near enough */
 function bezLen(a, c, b){
@@ -2991,10 +3109,9 @@ function declutter(){
   const wet = (x0, y0, x1, y1) => {
     let dry = 0;
     for(let a = 0; a <= 4; a++) for(let b = 0; b <= 2; b++){
-      const bx = (x0 + (x1 - x0) * a / 4) / scale * sea.f, by = (y0 + (y1 - y0) * b / 2) / scale * sea.f;
-      const i = Math.floor(bx), j = Math.floor(by);
-      if(i < 0 || j < 0 || i >= sea.w || j >= sea.h) return false;
-      if(!sea.d[j * sea.w + i] && (++dry > 1 || (a > 0 && a < 4))) return false;
+      const v = seaAt((x0 + (x1 - x0) * a / 4) / scale, (y0 + (y1 - y0) * b / 2) / scale);
+      if(v < 0) return false;
+      if(!v && (++dry > 1 || (a > 0 && a < 4))) return false;
     }
     return true;
   };
@@ -3011,23 +3128,14 @@ function declutter(){
   };
   /* has a coast of its own at all - Andorra and Luxembourg have none, and a
      name in the sea says the place is on it */
-  const coastal = (pts) => {
-    for(let n = 0; n < pts.length; n += 2){
-      const i = Math.floor(pts[n] * sea.f), j = Math.floor(pts[n + 1] * sea.f);
-      for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++){
-        const ii = i + a, jj = j + b;
-        if(ii >= 0 && jj >= 0 && ii < sea.w && jj < sea.h && sea.d[jj * sea.w + ii]) return true;
-      }
-    }
-    return false;
-  };
+  const coastal = (pts) => { for(let n = 0; n < pts.length; n += 2) if(nearSea(pts[n], pts[n + 1])) return true; return false; };
   for(const L of labelList){
-    /* Sized by how big the place is on screen now - nine pixels for the
-       smallest, up to fifteen for the biggest, growing as you zoom in on it, by
+    /* Sized by how big the place is on screen now - eight pixels for the
+       smallest, up to twelve for the biggest, growing as you zoom in on it, by
        the square root, so a country four times as wide gets a name twice as
        big, not four times. A city's name stays at the standard size. */
     const f = L.cap ? LABEL_PX
-      : Math.round(2 * Math.min(15, Math.max(9, 5 + 0.75 * Math.sqrt(L.size * scale)))) / 2;
+      : Math.round(2 * Math.min(12, Math.max(8, 4.5 + 0.55 * Math.sqrt(L.size * scale)))) / 2;
     const w = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
     /* Along its curve only once the place is long enough on screen for the
        whole name to follow it - until then it is a speck, and the name sits
@@ -3056,7 +3164,11 @@ function declutter(){
       const cx = L.x * scale, cy = L.y * scale - (L.cap ? 1.7 * LABEL_PX : 0);
       x0 = cx - w / 2 - pad; x1 = cx + w / 2 + pad; y0 = cy - h / 2; y1 = cy + h / 2;
     }
-    let clash = clashes(x0, y0, x1, y1);
+    /* A name that was showing keeps its place a little more easily than one
+       that was not can take it - without that, names at the edge of fitting
+       flicked on and off at every step of a drag. */
+    const was = L.e.lblShown;
+    let clash = was ? clashes(x0 + 2, y0 + 1, x1 - 2, y1 - 1) : clashes(x0 - 2, y0 - 1, x1 + 2, y1 + 1);
     /* Out to sea. A name too big for its country - Belize, El Salvador, the
        Caribbean islands, the Gulf states - would sit across its neighbours,
        or be crowded off the map by them. So, as an atlas does with the towns
@@ -3071,7 +3183,14 @@ function declutter(){
     if(sea && L.pts && L.coast && !curved && !L.cap && (clash || w > across * 1.1)){
       const ax = L.x * scale, ay = L.y * scale, r0 = across * 0.35, far = across * 0.6 + h * 2.5 + 6;
       let pick = null;
-      for(const [dx, dy, cost] of SEA_DIRS){
+      /* the way it went last time first, and kept if it still works - so a name
+         does not hop from one side of its island to the other as the map moves */
+      const order = SEA_DIRS.map((d, n) => n);
+      const prev = L.e.seaDir;
+      if(prev !== undefined){ order.splice(order.indexOf(prev), 1); order.unshift(prev); }
+      for(const n of order){
+        const [dx, dy, cost] = SEA_DIRS[n];
+        if(pick && n !== prev && pick[7] === prev) break;
         for(let t = r0; t <= r0 + far; t += h * 0.5){
           const cx = ax + dx * t + Math.sign(dx) * w / 2, cy = ay + dy * t + Math.sign(dy) * h / 2;
           const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
@@ -3079,17 +3198,19 @@ function declutter(){
           if(!hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h)) break;
           if(clashes(b0, c0, b1, c1)) continue;
           const score = t + cost * h;
-          if(!pick || score < pick[0]) pick = [score, cx, cy, b0, c0, b1, c1];
+          if(!pick || score < pick[0] || n === prev) pick = [score, cx, cy, b0, c0, b1, c1, n];
           break;
         }
       }
-      if(pick){ [, ox, oy, x0, y0, x1, y1] = pick; ox /= scale; oy /= scale; clash = false; }
-    }
+      if(pick){ [, ox, oy, x0, y0, x1, y1] = pick; ox /= scale; oy /= scale; clash = false; L.e.seaDir = pick[7]; }
+      L.sea = !!pick;
+    } else L.sea = false;
     if(!L.cap && !curved && (ox !== L.ox || oy !== L.oy)){
       L.ox = ox; L.oy = oy;
       L.el.setAttribute('x', ox.toFixed(2)); L.el.setAttribute('y', oy.toFixed(2));
     }
     L.on.style.display = clash ? 'none' : '';
+    L.e.lblShown = !clash; L.shown = !clash;
     /* A name left out still keeps its spot from smaller ones: with Italy's
        crowded out, Monaco's fitted the gap, which put the smallest name on
        the map where the bigger one should be. */
@@ -3101,6 +3222,7 @@ function declutter(){
       bucket.push(box);
     }
   }
+  if(LABELLAB) drawLabelLab();
 }
 /* the ways out to sea, best first: beside, then the corners, then above and
    below - each with what it costs over the distance, in line heights */
@@ -3163,7 +3285,38 @@ function seaMask(){
       }
     }
   }
-  return (seaCache = {lam0, t: now, f, w: W, h: H, d: dd});
+  /* Seams. Each country's outline is simplified on its own, so between two
+     neighbours a pixel here and there is left unfilled, and read as sea it put
+     a coast along Nepal's border with India. A pixel of sea with land on three
+     sides of four is a seam, and is filled. */
+  for(let j = 1; j < H - 1; j++) for(let i = 1; i < W - 1; i++){
+    const n = j * W + i;
+    if(dd[n] && (dd[n - 1] + dd[n + 1] + dd[n - W] + dd[n + W]) <= 1) dd[n] = 0;
+  }
+  const rowK = new Float64Array(H);
+  for(let j = 0; j < H; j++) rowK[j] = PS * RAD * nl(latOfY((j + 0.5) / f) * RAD);
+  return (seaCache = {lam0, t: now, f, w: W, h: H, d: dd, rowK});
+}
+/* Sea (1), land (0) or off the globe (-1) at a point on the board. The mask
+   may have been made a moment ago at a slightly different turn of the map -
+   it is rebuilt at most four times a second - so the point is moved to where
+   it was then: on this projection turning only slides each row of latitude
+   sideways, by an amount that is exact. Read straight, a stale mask had the
+   names out at sea jump about as the map was dragged round. */
+function seaAt(bx, by){
+  const m = seaCache;
+  if(!m) return -1;
+  const j = Math.floor(by * m.f);
+  if(j < 0 || j >= m.h) return -1;
+  const i = Math.floor((bx + (lam0 - m.lam0) * m.rowK[j]) * m.f);
+  if(i < 0 || i >= m.w) return -1;
+  return m.d[j * m.w + i];
+}
+/* a point with open sea right beside it: on a coast */
+function nearSea(bx, by){
+  const c = 1 / seaCache.f;
+  for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++) if(seaAt(bx + a * c, by + b * c) === 1) return true;
+  return false;
 }
 let unitCache = 0;
 function unitPx(){
