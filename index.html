@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v247</span>
+      <span id="build" class="caps">build 24 dec · v248</span>
     </div>
   </div>
 </div>
@@ -2706,7 +2706,7 @@ function drawLabels(){
     if(!e.isCap && e.rings && worldMap()){
       let n = 0; for(const r of e.rings) n += r.length;
       const step = Math.max(1, Math.ceil(n / 300)), pts = [];
-      for(const r of e.rings) for(let j = 0; j < r.length; j += step){
+      for(const r of mainRings(e)) for(let j = 0; j < r.length; j += step){
         const p = project(r[j][0], r[j][1]);
         if(Math.abs(p[0] - q[0]) < 400) pts.push(p[0], p[1]);
       }
@@ -2953,7 +2953,7 @@ function fitCurve(L, w, h, f, scale){
   if(!L.geo) return false;
   const G = L.geo, S = L.acc[L.acc.length - 1];
   const gaps = Math.max(1, L.text.length - 1);
-  const extra = Math.max(0, Math.min(f * 0.5, (S * scale * 0.4 - w) / gaps));
+  const extra = L.spread || 0;
   const T = (w + extra * gaps) / scale, W = T * 1.12;
   /* the name's stretch of its line, centred on the line's centre, as the one
      smooth curve closest to it there */
@@ -3293,11 +3293,20 @@ function declutter(){
        big, not four times. A city's name stays at the standard size. */
     const f = L.cap ? LABEL_PX
       : Math.min(12, Math.max(8, 4.5 + 0.55 * Math.sqrt(L.size * scale)));
-    const w = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
+    const w0 = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
+    /* Letter spacing, on one scale for every name, curved or level, by how
+       many times over the place could hold its name: nothing for a name that
+       only just fits, easing up towards half a letter apart for one with a lot
+       of room to spare (Russia, India), never switched on or off. */
+    const gaps = Math.max(1, L.text.length - 1);
+    const t = L.cap ? 0 : Math.max(0, L.size * scale * 0.6 / w0 - 1);
+    L.spread = f * 0.45 * t / (1 + t);
     /* Along its curve only once the place is long enough on screen for the
        whole name to follow it - until then it is a speck, and the name sits
        level. */
-    const curved = !!L.sp && fitCurve(L, w, h, f, scale);
+    const curved = !!L.sp && fitCurve(L, w0, h, f, scale);
+    const w = curved ? w0 : w0 + L.spread * gaps;
+    if(!L.cap && !curved) L.el.style.letterSpacing = ((L.spread + f * 0.06) / scale).toFixed(4) + 'px';
     L.e.wasCurved = curved;
     /* a name with a line that does not fit its curve just now sits level on
        the middle of that line - where the curved one would be - so going
@@ -3443,17 +3452,33 @@ function declutter(){
    coast a name out at sea is nearest. Made again as the map turns. */
 let shoreGrid = null;
 const SHORE_CELL = 16;
+/* A place's main pieces - the ones at least a seventh the size of its biggest -
+   which a name set out at sea must sit beside. Not its far-flung islands: the
+   Galápagos had Ecuador's name a thousand kilometres out in the Pacific. */
+function mainRings(e){
+  if(e.mainRingsOf === e.rings) return e.mainRings;
+  const area = r => { let a = 0; for(let j = 0, m = r.length - 1; j < r.length; m = j++) a += (r[m][0] - r[j][0]) * Math.cos(r[j][1] * RAD) * (r[m][1] + r[j][1]); return Math.abs(a); };
+  const A = e.rings.map(area), most = Math.max(...A);
+  e.mainRingsOf = e.rings;
+  return (e.mainRings = e.rings.filter((r, i) => A[i] >= most / 7));
+}
 function buildShoreGrid(){
   const g = new Map();
   for(const [e] of worldPaths){
     if(!e.rings) continue;
     let n = 0; for(const r of e.rings) n += r.length;
     const step = Math.max(1, Math.ceil(n / 500));
-    for(const r of e.rings) for(let j = 0; j < r.length; j += step){
-      const p = project(r[j][0], r[j][1]);
-      const key = Math.floor(p[0] / SHORE_CELL) * 100003 + Math.floor(p[1] / SHORE_CELL);
-      let b = g.get(key); if(!b) g.set(key, b = []);
-      b.push(p[0], p[1], e.code);
+    const main = new Set(mainRings(e));
+    for(const r of e.rings){
+      /* a far-off island counts as somebody else's coast, not the place's own -
+         Ecuador's name is not to be set out by the Galápagos */
+      const tag = main.has(r) ? e.code : '~' + e.code;
+      for(let j = 0; j < r.length; j += step){
+        const p = project(r[j][0], r[j][1]);
+        const key = Math.floor(p[0] / SHORE_CELL) * 100003 + Math.floor(p[1] / SHORE_CELL);
+        let b = g.get(key); if(!b) g.set(key, b = []);
+        b.push(p[0], p[1], tag);
+      }
     }
   }
   shoreGrid = g;
