@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v249</span>
+      <span id="build" class="caps">build 24 dec · v250</span>
     </div>
   </div>
 </div>
@@ -1757,22 +1757,31 @@ const EDGE_PX = 2;
 const DOT_R = 4;
 /* Closer in, the coasts and borders are drawn from finer outlines - Natural
    Earth at 1:10 million rather than 1:50 million, simplified to a few hundred
-   metres - fetched the first time the map is zoomed that far and kept. Only
+   metres - fetched in the background as soon as the page has loaded, and
+   precached by the service worker for next time. Only
    the drawing uses them: what a tap answers to is worked out from the outlines
    the game was built on, so nothing about the play changes. A place with no
    finer outline that matches it safely (Morocco, whose one takes in Western
    Sahara) keeps its own. */
 const HI_AT = 4;
 let hiData = null, hiState = 0;
+function loadHi(){
+  if(hiState) return;
+  hiState = 1;
+  fetch('geo-hi.json').then(r => r.ok ? r.json() : null).then(j => {
+    hiData = j; hiState = j ? 2 : 0;
+    if(j && worldMap() && k >= HI_AT) drawWorld();
+  }).catch(() => { hiState = 0; });
+}
+/* fetched in advance, once the page has settled, so it is there before the
+   first zoom in rather than arriving partway through it */
+window.addEventListener('load', () => {
+  const go = () => loadHi();
+  if('requestIdleCallback' in window) requestIdleCallback(go, {timeout: 3000}); else setTimeout(go, 1500);
+});
 function hiRings(e){
   if(k < HI_AT) return null;
-  if(!hiState && worldMap()){
-    hiState = 1;
-    fetch('geo-hi.json').then(r => r.ok ? r.json() : null).then(j => {
-      hiData = j; hiState = 2;
-      if(j && worldMap() && k >= HI_AT){ drawWorld(); }
-    }).catch(() => { hiState = 0; });
-  }
+  if(!hiState && worldMap()) loadHi();
   if(!hiData) return null;
   if(e.hiRings === undefined){
     const strs = hiData.rings[e.code];
