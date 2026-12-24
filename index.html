@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v233</span>
+      <span id="build" class="caps">build 24 dec · v234</span>
     </div>
   </div>
 </div>
@@ -2627,7 +2627,7 @@ function buildMap(){
 
 /* names printed on the map, for places already settled */
 const LABEL_AT = 2.2;
-const LABEL_PX = 11.5;                 // on screen, whatever the zoom
+const LABEL_PX = 10.5;                 // on screen, whatever the zoom
 let labelList = [];
 function drawLabels(){
   const on = k >= LABEL_AT;
@@ -2668,36 +2668,31 @@ function drawLabels(){
     }
     /* a long, thin place gets a second copy of its name, set along a gentle
        curve through the middle of it - used whenever it fits */
-    let cv = e.isCap || (win && e.box && !onScreenBox(e.box, win)) ? null : labelCurve(e);
-    /* all three points on the same side of the map's edge - a place cut by it
-       (Russia, with the map turned to the Americas) would have its curve run
-       from one edge to the other, and its name upside down across the middle */
-    const dm = cv ? wrapLon(cv[1][0] - lam0) : 0;
-    const ds = cv ? cv.map(p => dm + wrapLon(p[0] - cv[1][0])) : [];
-    if(cv && ds.some(d => Math.abs(d) > 180)) cv = null;
-    const pts = cv && cv.map((p, i) => [wx(ds[i], p[1]), wy(p[1])]);
-    /* and still reading left to right, not too steep, where the map's edge
-       has sheared the shape round since it was worked out */
-    if(cv && !(pts[2][0] > pts[0][0] &&
-       Math.abs(Math.atan2(pts[2][1] - pts[0][1], pts[2][0] - pts[0][0])) <= (LABEL_TILT + 5) * RAD)) cv = null;
-    if(cv){
-      const [a, m, b] = pts;
-      const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
-      const id = 'lp-' + e.code.replace(/[^A-Za-z0-9_-]/g, '_');
-      const path = document.createElementNS(NS, 'path');
-      path.id = id;
-      path.setAttribute('d', `M${a[0].toFixed(2)} ${a[1].toFixed(2)}Q${c[0].toFixed(2)} ${c[1].toFixed(2)} ${b[0].toFixed(2)} ${b[1].toFixed(2)}`);
-      defs.appendChild(path);
-      const ct = document.createElementNS(NS, 'text');
-      const tp = document.createElementNS(NS, 'textPath');
-      tp.setAttribute('href', '#' + id);
-      tp.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#' + id);
-      tp.setAttribute('startOffset', '50%');
-      tp.textContent = text;
-      ct.appendChild(tp);
-      frag.appendChild(ct);
-      L.cel = ct; L.bz = [a, c, b];
-      L.blen = bezLen(a, c, b);
+    let sp = e.isCap || (win && e.box && !onScreenBox(e.box, win)) ? null : labelCurve(e);
+    /* the whole spine on the same side of the map's edge - a place cut by it
+       (Russia, with the map turned to the Americas) would have it run from
+       one edge to the other, and its name upside down across the middle */
+    if(sp){
+      const mid = sp[sp.length >> 1], dm = wrapLon(mid[0] - lam0);
+      const pts = [];
+      for(const p of sp){ const d = dm + wrapLon(p[0] - mid[0]); if(Math.abs(d) > 180){ pts.length = 0; break; } pts.push([wx(d, p[1]), wy(p[1]), p[2]]); }
+      if(pts.length){
+        const acc = [0];
+        for(let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+        const id = 'lp-' + e.code.replace(/[^A-Za-z0-9_-]/g, '_');
+        const path = document.createElementNS(NS, 'path');
+        path.id = id;
+        defs.appendChild(path);
+        const ct = document.createElementNS(NS, 'text');
+        const tp = document.createElementNS(NS, 'textPath');
+        tp.setAttribute('href', '#' + id);
+        tp.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#' + id);
+        tp.setAttribute('startOffset', '50%');
+        tp.textContent = text;
+        ct.appendChild(tp);
+        frag.appendChild(ct);
+        L.cel = ct; L.path = path; L.sp = pts; L.acc = acc;
+      }
     }
     labelList.push(L);
   });
@@ -2840,74 +2835,109 @@ function labelCurve(e){
     }
   }
   if(prev[to] < 0) return null;
-  let spine = [];
+  let spine = [], clear = [];
   for(let n = to; n >= 0; n = prev[n]){ const i = n % GW, j = (n - i) / GW;
     const u = lo + (i - 0.5) * cs, v = vlo + (j - 0.5) * cs;
-    spine.push([cx + u * co - v * si, cy + u * si + v * co]); }
+    spine.push([cx + u * co - v * si, cy + u * si + v * co]); clear.push(land[n] ? (dist[n] - 0.5) * cs : 0); }
   if(spine.length < 8) return null;
+  /* left to right */
+  if(spine[spine.length - 1][0] < spine[0][0]){ spine.reverse(); clear.reverse(); }
   /* smoothed, and the ends left off, where it runs out into the tips */
-  for(let pass = 0; pass < 3; pass++)
+  for(let pass = 0; pass < 3; pass++){
     spine = spine.map((p, i) => { const a2 = spine[Math.max(0, i - 2)], b2 = spine[Math.min(spine.length - 1, i + 2)],
       a1 = spine[Math.max(0, i - 1)], b1 = spine[Math.min(spine.length - 1, i + 1)];
       return [(a2[0] + a1[0] + p[0] + b1[0] + b2[0]) / 5, (a2[1] + a1[1] + p[1] + b1[1] + b2[1]) / 5]; });
-  const acc = [0];
-  for(let i = 1; i < spine.length; i++) acc.push(acc[i - 1] + Math.hypot(spine[i][0] - spine[i - 1][0], spine[i][1] - spine[i - 1][1]));
-  const total = acc[acc.length - 1];
-  /* Which stretch of the spine the name goes along: half its length, around
-     the middle, and of those the one that bends most clearly - the stretch
-     the eye reads the shape's curve from. Mexico's spine bends one way down
-     from Sonora and the other way round to Yucatan, so through the middle it
-     is all but straight; the stretch from Sinaloa to the isthmus is the curve
-     anyone would draw. Then set along the line between that stretch's ends -
-     level if nearly so, a few degrees off level looks dropped - with a
-     smooth curve fitted to the spine there. */
-  const fitWindow = (c) => {
-    let keep = spine.filter((p, i) => acc[i] >= total * (c - 0.25) && acc[i] <= total * (c + 0.25));
-    if(keep.length < 5) return null;
-    if(keep[keep.length - 1][0] < keep[0][0]) keep = keep.slice().reverse();
-    const k0 = keep[0], k1 = keep[keep.length - 1];
-    let F = Math.atan2(k1[1] - k0[1], k1[0] - k0[0]);
-    if(Math.abs(F) > (LABEL_TILT + 10) * RAD) return null;
-    if(Math.abs(F) < 12 * RAD) F = 0;
-    else if(Math.abs(F) > LABEL_TILT * RAD) F = Math.sign(F) * LABEL_TILT * RAD;
-    const cF = Math.cos(F), sF = Math.sin(F);
-    const mx = (k0[0] + k1[0]) / 2, my = (k0[1] + k1[1]) / 2;
-    const fp = keep.map(([x, y]) => [(x - mx) * cF + (y - my) * sF, -(x - mx) * sF + (y - my) * cF]);
-    let ulo = Infinity, uhi = -Infinity;
-    for(const q of fp){ if(q[0] < ulo) ulo = q[0]; if(q[0] > uhi) uhi = q[0]; }
-    const um = (ulo + uhi) / 2, H = (uhi - ulo) / 2;
-    if(!(H > 0)) return null;
-    let s0 = 0, s2 = 0, s4 = 0, t0 = 0, t2 = 0;
-    for(const [u0, v] of fp){ const u = (u0 - um) / H; s0++; s2 += u*u; s4 += u*u*u*u; t0 += v; t2 += v*u*u; }
-    const D = s0 * s4 - s2 * s2;
-    if(!D) return null;
-    return {cF, sF, mx, my, um, H, P: (t0 * s4 - t2 * s2) / D, R: (s0 * t2 - s2 * t0) / D};
-  };
+    clear = clear.map((c, i) => Math.min(c, clear[Math.max(0, i - 1)], clear[Math.min(clear.length - 1, i + 1)]));
+  }
+  /* with how far each point is from the coast, smoothed the same way, so the
+     name can be set where the land is widest all along it */
+  return (e.curve = spine.map((p, i) => {
+    const lat = latOfY(p[1]);
+    return [wrapLon(own + (p[0] - 1000) / (PS * RAD * nl(lat * RAD))), lat, clear[i]];
+  }));
+}
+/* Where along its spine the name goes at this zoom, and the curve it is set
+   on there. The name, spread out to near half the spine (never more than half
+   a letter apart), needs a stretch of spine a little longer than itself; of
+   all the stretches that long, the one where the land is widest all along it
+   - so the name sits in the body of the place, clear of both coasts, not run
+   out into a narrow end: Mexico's in the mainland between the head of the
+   Gulf of California and the isthmus. A smooth curve is fitted to the spine
+   over that stretch, set along the line between its ends - level if nearly
+   so, a few degrees off level looks dropped - and held to a gentle bend: the
+   middle at most a ninth of the length off the straight, and never quite
+   straight, at least a fortieth - an arch if the shape gives no lead. False
+   if there is no stretch it fits, and the name is set level instead. */
+function fitCurve(L, w, h, f, scale){
+  /* worked out again only when the zoom has moved on by a few per cent - a
+     curve redrawn every frame of a pinch costs the browser a new layout of
+     the name each time */
+  const key = Math.round(Math.log(scale) * 30) + ':' + f;
+  if(L.fitKey === key){ L.tlen = L.tlenB * scale; L.ok = L.ok && L.blen * scale >= w * 1.05; return L.ok; }
+  L.fitKey = key;
+  L.ok = fitCurveNow(L, w, h, f, scale);
+  if(L.ok) L.tlenB = L.tlen / scale;
+  return L.ok;
+}
+function fitCurveNow(L, w, h, f, scale){
+  const sp = L.sp, acc = L.acc, S = acc[acc.length - 1];
+  const gaps = Math.max(1, L.text.length - 1);
+  const extra = Math.max(0, Math.min(f * 0.5, (S * scale * 0.4 - w) / gaps));
+  const T = (w + extra * gaps) / scale, W = T * 1.12;
+  if(W > S * 0.92) return false;
+  const need = h * 0.6 / scale;
   let best = null;
-  for(const c of [0.4, 0.45, 0.5, 0.55, 0.6]){
-    const f = fitWindow(c);
-    if(f && (!best || Math.abs(f.R) / f.H > Math.abs(best.R) / best.H + 0.004)) best = f;
+  for(let k2 = 0; k2 <= 40; k2++){
+    const a0 = (S - W) * k2 / 40, a1 = a0 + W;
+    let i0 = 0; while(i0 < acc.length - 1 && acc[i0] < a0) i0++;
+    let i1 = i0; while(i1 < acc.length - 1 && acc[i1] < a1) i1++;
+    if(i1 - i0 < 3) continue;
+    let low = Infinity;
+    for(let i = i0; i <= i1; i++) if(sp[i][2] < low) low = sp[i][2];
+    if(low < need) continue;
+    const ang = Math.atan2(sp[i1][1] - sp[i0][1], sp[i1][0] - sp[i0][0]);
+    if(Math.abs(ang) > (LABEL_TILT + 10) * RAD) continue;
+    const score = low - Math.abs((a0 + a1) / 2 - S / 2) * 0.08;
+    if(!best || score > best[0]) best = [score, i0, i1, ang];
   }
-  if(!best) return null;
-  const {cF, sF, mx, my, um, H, P} = best;
-  let R = best.R;
-  /* a gentle bend: the middle at most a ninth of the length off the straight
-     line between the ends, and never quite straight - at least a fortieth, an
-     arch if the shape gives no lead: a ruled line is what makes a name look
-     typed on */
-  const sag = 2 * H / 9;
-  if(Math.abs(R) > sag) R = Math.sign(R) * sag;
+  if(!best) return false;
+  /* the bend is read from twice that length of spine round it, so it is the
+     curve of the body of the place - Mexico's sweep from Sonora round to the
+     isthmus - and not of whatever kink the name happens to sit on */
+  const ac = (acc[best[1]] + acc[best[2]]) / 2;
+  let i0 = 0; while(i0 < acc.length - 1 && acc[i0] < ac - W) i0++;
+  let i1 = i0; while(i1 < acc.length - 1 && acc[i1] < ac + W) i1++;
+  let ic = i0; while(ic < i1 && acc[ic] < ac) ic++;
+  let F = Math.atan2(sp[i1][1] - sp[i0][1], sp[i1][0] - sp[i0][0]);
+  if(Math.abs(F) < 12 * RAD) F = 0;
+  else if(Math.abs(F) > LABEL_TILT * RAD) F = Math.sign(F) * LABEL_TILT * RAD;
+  const cF = Math.cos(F), sF = Math.sin(F);
+  const mx = (sp[i0][0] + sp[i1][0]) / 2, my = (sp[i0][1] + sp[i1][1]) / 2;
+  const fp = [];
+  for(let i = i0; i <= i1; i++){ const x = sp[i][0] - mx, y = sp[i][1] - my; fp.push([x * cF + y * sF, -x * sF + y * cF]); }
+  let ulo = Infinity, uhi = -Infinity;
+  for(const q of fp){ if(q[0] < ulo) ulo = q[0]; if(q[0] > uhi) uhi = q[0]; }
+  const um = (ulo + uhi) / 2, H = (uhi - ulo) / 2;
+  if(!(H > 0)) return false;
+  let s0 = 0, s2 = 0, s4 = 0, t0 = 0, t2 = 0;
+  for(const [u0, v] of fp){ const u = (u0 - um) / H; s0++; s2 += u*u; s4 += u*u*u*u; t0 += v; t2 += v*u*u; }
+  const D = s0 * s4 - s2 * s2;
+  if(!D) return false;
+  const P = (t0 * s4 - t2 * s2) / D;
+  let R = (s0 * t2 - s2 * t0) / D;
+  if(Math.abs(R) > 2 * H / 9) R = Math.sign(R) * 2 * H / 9;
   if(Math.abs(R) < 2 * H / 40) R = (R < 0 ? -1 : 1) * 2 * H / 40;
-  const vAt = w => P + R * w * w;
-  const toXY = (w) => { const u = um + w * H, v = vAt(w); return [mx + u * cF - v * sF, my + u * sF + v * cF]; };
-  const toLL = ([x, y]) => { const lat = latOfY(y); return [wrapLon(own + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat]; };
-  /* the middle of the curve, where the name goes, has to be on the land */
-  for(const w of [-0.3, -0.15, 0, 0.15, 0.3]){
-    const [x, y] = toXY(w), u = (x - cx) * co + (y - cy) * si, v = -(x - cx) * si + (y - cy) * co;
-    const i = Math.floor((u - lo) / cs) + 1, j = Math.floor((v - vlo) / cs) + 1;
-    if(i < 0 || j < 0 || i >= GW || j >= M || !land[j * GW + i]) return null;
-  }
-  return (e.curve = [toLL(toXY(-1)), toLL(toXY(0)), toLL(toXY(1))]);
+  /* the name's own stretch of that curve, centred where it was placed */
+  const uc = (sp[ic][0] - mx) * cF + (sp[ic][1] - my) * sF, hl = W / 2;
+  const at = u => { const wv = (u - um) / H, v = P + R * wv * wv; return [mx + u * cF - v * sF, my + u * sF + v * cF]; };
+  const a = at(uc - hl), m = at(uc), b = at(uc + hl);
+  if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > (LABEL_TILT + 5) * RAD) return false;
+  const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
+  const d = `M${a[0].toFixed(2)} ${a[1].toFixed(2)}Q${c[0].toFixed(2)} ${c[1].toFixed(2)} ${b[0].toFixed(2)} ${b[1].toFixed(2)}`;
+  if(d !== L.d){ L.d = d; L.path.setAttribute('d', d); }
+  L.bz = [a, c, b]; L.blen = bezLen(a, c, b);
+  L.extra = extra; L.tlen = T * scale;
+  return L.blen * scale >= w * 1.05;
 }
 /* length of a quadratic curve, near enough */
 function bezLen(a, c, b){
@@ -2992,17 +3022,17 @@ function declutter(){
     return false;
   };
   for(const L of labelList){
-    /* Sized by how big the place is on screen now - ten pixels for the
-       smallest, up to twenty for the biggest, growing as you zoom in on it, by
+    /* Sized by how big the place is on screen now - nine pixels for the
+       smallest, up to fifteen for the biggest, growing as you zoom in on it, by
        the square root, so a country four times as wide gets a name twice as
        big, not four times. A city's name stays at the standard size. */
     const f = L.cap ? LABEL_PX
-      : Math.round(2 * Math.min(20, Math.max(10, 6 + 1.1 * Math.sqrt(L.size * scale)))) / 2;
+      : Math.round(2 * Math.min(15, Math.max(9, 5 + 0.75 * Math.sqrt(L.size * scale)))) / 2;
     const w = labelWidth(L.text) * f / LABEL_PX, h = f * 1.2;
     /* Along its curve only once the place is long enough on screen for the
        whole name to follow it - until then it is a speck, and the name sits
        level. */
-    const curved = !!L.cel && L.blen * scale >= w * 1.15;
+    const curved = !!L.sp && fitCurve(L, w, h, f, scale);
     L.on = curved ? L.cel : L.el;
     const other = curved ? L.el : L.cel;
     if(other) other.style.display = 'none';
@@ -3011,10 +3041,8 @@ function declutter(){
     if(curved){
       /* spread out along the place, as an atlas letters a long country - up to
          half the curve, and never more than half a letter apart */
-      const gaps = Math.max(1, L.text.length - 1);
-      const extra = Math.max(0, Math.min(f * 0.5, (L.blen * scale * 0.5 - w) / gaps));
-      L.cel.style.letterSpacing = ((extra + f * 0.06) / scale).toFixed(4) + 'px';
-      const ww = w + extra * gaps;
+      L.cel.style.letterSpacing = ((L.extra + f * 0.06) / scale).toFixed(4) + 'px';
+      const ww = L.tlen;
       /* the room it takes is the box round the stretch of curve it covers */
       const [a, c, b] = L.bz, span = ww / (L.blen * scale) / 2;
       x0 = y0 = Infinity; x1 = y1 = -Infinity;
@@ -3144,7 +3172,7 @@ function unitPx(){
 }
 function sizeLabels(){
   const scale = k * unitPx();
-  if(scale > 0) layerLabels.style.fontSize = (11.5 / scale) + 'px';
+  if(scale > 0) layerLabels.style.fontSize = (LABEL_PX / scale) + 'px';
 }
 
 function paintMap(){
