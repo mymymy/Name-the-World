@@ -998,7 +998,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v236</span>
+      <span id="build" class="caps">build 24 dec · v237</span>
     </div>
   </div>
 </div>
@@ -2738,6 +2738,10 @@ function labelSpan(e){
    it stays level. Given as three points in longitude and latitude - the ends
    and the middle - so it can be set wherever the map has turned to. */
 const LABEL_TILT = 55;
+/* how steep a name set between two coasts may run - steeper than a place's
+   own axis may lean, since the coasts on either side say plainly which way
+   the land goes (Mexico's runs at about seventy degrees on a phone) */
+const LABEL_STEEP = 78;
 let curveBudget = Infinity, curveMore = false, curveTimer = 0;
 function labelCurve(e){
   if(!e.rings) return null;
@@ -2982,49 +2986,46 @@ function fitCurveNow(L, w, h, f, scale){
      - the line the eye draws between the coasts. The spine only decides it
      when there is one side to go by, or when halfway would put the name
      off the land (a coast fitted well away from the name's own stretch). */
-  /* Halfway is taken slice by slice, only where both sides have an edge in
-     that slice - a curve fitted to a coast says nothing beyond the end of
-     that coast - and the line with the bend above fitted through those
-     halfway points. */
+  /* Halfway: the line exactly between the two sides' curves - its place, its
+     run and its bend all the average of theirs. Only over the stretch where
+     both sides have an edge, though: a curve fitted to a coast says nothing
+     beyond the end of that coast, and Mexico's Gulf coast gives way to the
+     border with the United States. */
   let P, Q;
   const mids = [];
   if(used.length === 2) for(let bn = 0; bn < NB; bn++){
     const pa = used[0].bins[bn], pb = used[1].bins[bn];
     if(pa && pb) mids.push([(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2]);
   }
-  /* the run of the line - its slope - from the spine, which is steadier than a
-     few halfway points; only how far across is taken from those */
-  let Qs;
-  {
-    let sv = 0, sw = 0, sw2 = 0, swv = 0;
-    for(const [u0, v] of fp){ const wv = (u0 - um) / H, r = v - R * wv * wv; sv += r; sw += wv; sw2 += wv * wv; swv += wv * r; }
-    const nf = fp.length, Dl = nf * sw2 - sw * sw;
-    Qs = Dl ? (nf * swv - sw * sv) / Dl : 0;
-  }
-  if(mids.length >= 3){
-    Q = Qs;
-    P = mids.reduce((t, [wv, v]) => t + v - Q * wv - R * wv * wv, 0) / mids.length;
-  }
-  /* and the name slid along, if need be, to lie where there are both coasts
-     to be halfway between - a little past the last of them at most */
+  /* and the name centred on the stretch where there are both coasts to be
+     halfway between - Mexico's from the head of the Gulf of California to the
+     isthmus, against the Gulf coast from Tamaulipas round to Veracruz */
   let uc0 = toF(sp[ic][0], sp[ic][1])[0];
+  let Rb = R;
   if(mids.length >= 3){
-    const wa = mids[0][0] - 0.2, wb = mids[mids.length - 1][0] + 0.2, half = W / 2 / H;
-    let wc = (uc0 - um) / H;
-    if(wb - wa < 2 * half) wc = (wa + wb) / 2;
-    else wc = Math.min(wb - half, Math.max(wa + half, wc));
+    const wc = (mids[0][0] + mids[mids.length - 1][0]) / 2;
     uc0 = um + wc * H;
+    const [A, B] = used.map(x => x.fit);
+    const P0 = (A[0] + B[0]) / 2, Q0 = (A[1] + B[1]) / 2, R0 = (A[2] + B[2]) / 2;
+    /* held to the same gentle bend as any name, keeping where the halfway
+       line is and which way it runs at the middle of the name */
+    Rb = R0;
+    if(Math.abs(Rb) > 2 * hl0 / 9 * k4) Rb = Math.sign(Rb) * 2 * hl0 / 9 * k4;
+    if(Math.abs(Rb) < 2 * hl0 / 40 * k4) Rb = (Rb < 0 ? -1 : 1) * 2 * hl0 / 40 * k4;
+    const vc = P0 + Q0 * wc + R0 * wc * wc, dc = Q0 + 2 * R0 * wc;
+    Q = dc - 2 * Rb * wc; P = vc - Q * wc - Rb * wc * wc;
   }
   const fits = (P0, Q0) => {
     for(const t of [-0.5, -0.25, 0, 0.25, 0.5]){
-      const u = uc0 + t * W, wv = (u - um) / H, v = P0 + Q0 * wv + R * wv * wv;
+      const u = uc0 + t * W, wv = (u - um) / H, v = P0 + Q0 * wv + Rb * wv * wv;
       if(seaAt(mx + u * cF - v * sF, my + u * sF + v * cF) !== 0) return false;
     }
     const e0 = (uc0 - W / 2 - um) / H, e1 = (uc0 + W / 2 - um) / H;
-    const dv = (P0 + Q0 * e1 + R * e1 * e1) - (P0 + Q0 * e0 + R * e0 * e0);
-    return Math.abs(F + Math.atan2(dv, W)) <= (LABEL_TILT + 5) * RAD;
+    const dv = (P0 + Q0 * e1 + Rb * e1 * e1) - (P0 + Q0 * e0 + Rb * e0 * e0);
+    return Math.abs(F + Math.atan2(dv, W)) <= LABEL_STEEP * RAD;
   };
   L.between = P !== undefined && fits(P, Q);
+  if(L.between) R = Rb;
   L.mids = LABELLAB ? mids : null;
   if(!L.between){
     /* down the spine with that bend: the rest of the curve refitted to it */
@@ -3037,7 +3038,7 @@ function fitCurveNow(L, w, h, f, scale){
   const uc = L.between ? uc0 : toF(sp[ic][0], sp[ic][1])[0], hl = W / 2;
   const at = u => { const wv = (u - um) / H, v = P + Q * wv + R * wv * wv; return [mx + u * cF - v * sF, my + u * sF + v * cF]; };
   const a = at(uc - hl), m = at(uc), b = at(uc + hl);
-  if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > (LABEL_TILT + 5) * RAD) return false;
+  if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > (L.between ? LABEL_STEEP : LABEL_TILT + 5) * RAD) return false;
   const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
   const d = `M${a[0].toFixed(2)} ${a[1].toFixed(2)}Q${c[0].toFixed(2)} ${c[1].toFixed(2)} ${b[0].toFixed(2)} ${b[1].toFixed(2)}`;
   if(d !== L.d){ L.d = d; L.path.setAttribute('d', d); }
