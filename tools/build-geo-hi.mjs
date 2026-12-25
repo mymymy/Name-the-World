@@ -4,7 +4,7 @@
    countries. A match is used only if it contains the country's own centre and
    no other country's - Natural Earth's Morocco takes in Western Sahara.
 
-   npm i topojson-client@3 i18n-iso-countries@7 world-atlas@2
+   npm i topojson-client@3 i18n-iso-countries@7 world-atlas@2 polygon-clipping@0.15
    node tools/build-geo-hi.mjs node_modules/world-atlas/countries-10m.json ents.json
 
    ents.json is the game's country list - code, name, cll, box - dumped from the
@@ -44,6 +44,19 @@ for(const e of ents){
   /* Natural Earth's Morocco takes in Western Sahara, which is a place of its
      own here: cut at the 27°40' parallel, the border Western Sahara's own
      outline has, so the two meet without a seam */
+  /* and Western Sahara is the rest of it: Natural Earth's "W. Sahara" is only
+     a sliver east of the berm, the coast belonging to its Morocco - so it is
+     made here from Morocco south of the parallel, with the sliver added */
+  if(e.code === 'ESH'){
+    const pc = require('polygon-clipping');
+    const mar = feats.find(ff => ff.properties.name === 'Morocco'), polys = g => g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    const south = [[[[-30, -10], [10, -10], [10, 27.667], [-30, 27.667], [-30, -10]]]];
+    const mp = pc.union(pc.intersection(polys(mar.geometry), south), polys(f.geometry));
+    out[e.code] = mp.map(poly => poly[0]).map(r => { const s2 = dp(r.map(p=>[p[0]*Math.cos(p[1]*Math.PI/180), p[1]]), TOL);
+      const keepSet = new Set(s2.map(q=>q.join(','))); const rr = r.filter(p=>keepSet.has([p[0]*Math.cos(p[1]*Math.PI/180),p[1]].join(',')));
+      let px=0, py=0; return rr.map(p=>{ const x=Math.round(p[0]*DIV), y=Math.round(p[1]*DIV); const t=(x-px)+','+(y-py); px=x; py=y; return t; }).join(';'); }).filter(x => x.split(';').length >= 4);
+    continue;
+  }
   if(e.code === 'MAR'){
     const cut = 27.667, clip = r => { const out = [];
       for(let i = 0; i < r.length; i++){ const p = r[i], q = r[(i + 1) % r.length], pin = p[1] >= cut, qin = q[1] >= cut;
