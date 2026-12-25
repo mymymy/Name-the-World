@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v254</span>
+      <span id="build" class="caps">build 25 dec · v255</span>
     </div>
   </div>
 </div>
@@ -2748,8 +2748,8 @@ function drawLabels(){
       labelNodes.set(e.code, N);
     }
     const t = N.t;
-    const lp = !e.isCap && worldMap() ? labelPoint(e) : null;
-    const q = lp ? project(lp[0], lp[1]) : e.cll ? project(e.cll[0], e.cll[1]) : e.c;
+    const lp = !e.isCap && (worldMap() || e.d) ? labelPoint(e) : null;
+    const q = lp ? (worldMap() ? project(lp[0], lp[1]) : lp) : e.cll ? project(e.cll[0], e.cll[1]) : e.c;
     t.setAttribute('x', q[0].toFixed(2)); t.setAttribute('y', q[1].toFixed(2));
     const text = LABEL_SHORT[e.name] || e.name;
     if(!t._lines && t.textContent !== text) t.textContent = text;
@@ -2838,9 +2838,13 @@ function drawLabels(){
 function labelPoint(e){
   if(e.labelLL !== undefined) return e.labelLL;
   e.labelLL = null;
-  if(!e.rings || !e.rings.length) return null;
+  const board = !e.rings && e.d;
+  if(!board && (!e.rings || !e.rings.length)) return null;
   const own = e.cll ? e.cll[0] : 0, A = 0.5;
-  const rings = mainRings(e).map(r => lodOf(r, 0.6).map(p => [wx(wrapLon(p[0] - own), p[1]) * A, wy(p[1])]));
+  /* a state or county is already drawn flat on its board: its own outline,
+     its main pieces */
+  const rings = board ? boardMainRings(e).map(r => r.map(([x, y]) => [x * A, y]))
+    : mainRings(e).map(r => lodOf(r, 0.6).map(p => [wx(wrapLon(p[0] - own), p[1]) * A, wy(p[1])]));
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for(const r of rings) for(const [x, y] of r){ if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y; }
   if(!(x1 > x0 && y1 > y0)) return null;
@@ -2881,6 +2885,7 @@ function labelPoint(e){
   }
   let px = best[1], py = best[2];
   if(n && inside(sx / n, sy / n) && room(sx / n, sy / n) >= best[0] * 0.6){ px = sx / n; py = sy / n; }
+  if(board) return (e.labelLL = [px / A, py]);
   const lat = latOfY(py);
   return (e.labelLL = [wrapLon(own + (px / A - 1000) / (PS * RAD * nl(lat * RAD))), lat]);
 }
@@ -3856,6 +3861,14 @@ function boardPaths(){
   if(S.mode === 'states') return {ctx: US_CTX, list: US_ENTRY};
   if(S.mode === 'counties') return {ctx: CTY_CTX, list: CTY_ENTRY};
   return null;
+}
+/* a board place's outline as rings, and the main ones of them */
+function boardMainRings(e){
+  if(e.bMain) return e.bMain;
+  const rings = e.d.split('M').filter(Boolean).map(sub => { const n = pathPoints(sub), r = []; for(let i = 0; i + 1 < n.length; i += 2) r.push([n[i], n[i + 1]]); return r; }).filter(r => r.length >= 3);
+  const area = r => { let a = 0; for(let j = 0, m = r.length - 1; j < r.length; m = j++) a += (r[m][0] - r[j][0]) * (r[m][1] + r[j][1]); return Math.abs(a); };
+  const A = rings.map(area), most = Math.max(...A);
+  return (e.bMain = rings.filter((r, i) => A[i] >= most / 7));
 }
 /* inside a flattened outline (pairs of numbers), by ray crossing */
 function insidePts(pts, x, y){
