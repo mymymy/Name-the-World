@@ -1003,7 +1003,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v265</span>
+      <span id="build" class="caps">build 25 dec · v266</span>
     </div>
   </div>
 </div>
@@ -1772,7 +1772,7 @@ let hiData = null, hiState = 0;
    decide the names and the taps */
 let usHi = null, usHiState = 0;
 function loadUsHi(){
-  if(usHiState) return;
+  if(usHiState || location.protocol === 'file:') return;   // nothing to fetch from a page opened off the disk
   usHiState = 1;
   fetch('us-hi.json').then(r => r.ok ? r.json() : null).then(j => { usHi = j; usHiState = j ? 2 : 0; if(j) applyUsHi(); }).catch(() => { usHiState = 0; });
 }
@@ -1784,7 +1784,7 @@ function applyUsHi(){
   }
 }
 function loadHi(){
-  if(hiState) return;
+  if(hiState || location.protocol === 'file:') return;
   hiState = 1;
   fetch('geo-hi.json').then(r => r.ok ? r.json() : null).then(j => {
     hiData = j; hiState = j ? 2 : 0;
