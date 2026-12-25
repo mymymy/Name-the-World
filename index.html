@@ -345,6 +345,7 @@ svg#map.dragging{cursor:grabbing}
   text-anchor:middle;dominant-baseline:middle;letter-spacing:.06em;opacity:.8;
 }
 #labels.hide{display:none}
+#labels line.leader{stroke:#262420;stroke-width:.8;opacity:.7;vector-effect:non-scaling-stroke}
 /* a name moving between the land and the sea beside it, or coming and going
    as the room for it changes, eases there rather than jumping */
 #labels text{transition:transform .3s ease, opacity .25s ease}
@@ -1001,7 +1002,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v257</span>
+      <span id="build" class="caps">build 25 dec · v258</span>
     </div>
   </div>
 </div>
@@ -2770,7 +2771,7 @@ function drawLabels(){
     const text = LABEL_SHORT[e.name] || e.name;
     if(!t._lines && t.textContent !== text) t.textContent = text;
     if(t._lines) for(const ts of t.children) ts.setAttribute('x', q[0].toFixed(2));
-    const L = {e, el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e)};
+    const L = {e, el: t, x: q[0], y: q[1], cap: !!e.isCap, text, pri: labelWeight(e), size: labelSpan(e), N};
     /* its outline, a few hundred points of it, for a name set out to sea to
        stay up against its own coast */
     if(!e.isCap && e.rings && worldMap()){
@@ -2849,7 +2850,7 @@ function drawLabels(){
   });
   /* and the names no longer wanted taken off */
   for(const [code, N] of labelNodes) if(!keep.has(code)){
-    N.t.remove(); if(N.ct){ N.ct.remove(); N.path.remove(); }
+    N.t.remove(); if(N.ct){ N.ct.remove(); N.path.remove(); } if(N.ld) N.ld.remove();
     labelNodes.delete(code);
   }
   curveBudget = Infinity;
@@ -3496,6 +3497,26 @@ function declutter(){
     return false;
   };
   const sea = worldMap() ? seaMask() : boardSea();
+  /* leaders already drawn, in screen units, and whether a new one from a box
+     to its place would be short, and cross no other leader and no name */
+  const leaders = [];
+  const segX = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+    return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b); };
+  const segBox = (a, b, r) => { if(Math.max(a[0], b[0]) < r[0] || Math.min(a[0], b[0]) > r[2] || Math.max(a[1], b[1]) < r[1] || Math.min(a[1], b[1]) > r[3]) return false;
+    const c = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]];
+    if(a[0] > r[0] && a[0] < r[2] && a[1] > r[1] && a[1] < r[3]) return true;
+    for(let i = 0; i < 4; i++) if(segX(a, b, c[i], c[(i + 1) % 4])) return true; return false; };
+  const leaderOf = (L, x0, y0, x1, y1) => { const ax = L.x * scale, ay = L.y * scale;
+    return [[Math.max(x0, Math.min(x1, ax)), Math.max(y0, Math.min(y1, ay))], [ax, ay]]; };
+  const leaderOK = (L, x0, y0, x1, y1, h) => {
+    const [a, b] = leaderOf(L, x0, y0, x1, y1);
+    if(Math.hypot(b[0] - a[0], b[1] - a[1]) > h * 6) return false;
+    for(const [c, d] of leaders) if(segX(a, b, c, d)) return false;
+    /* shortened at both ends, so touching its own name and place is fine */
+    const v = [b[0] - a[0], b[1] - a[1]], A = [a[0] + v[0] * 0.08, a[1] + v[1] * 0.08], B = [a[0] + v[0] * 0.92, a[1] + v[1] * 0.92];
+    const i0 = Math.floor(Math.min(A[0], B[0]) / cell), i1 = Math.floor(Math.max(A[0], B[0]) / cell), j0 = Math.floor(Math.min(A[1], B[1]) / cell), j1 = Math.floor(Math.max(A[1], B[1]) / cell);
+    for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){ const bk = grid.get(key(i, j)); if(bk) for(const r of bk) if(segBox(A, B, r)) return false; }
+    return true; };
   /* a box over open sea, on the mask: of a grid of points across it, all but
      a corner's worth on water - a coast is rarely square to a name */
   const wet = (x0, y0, x1, y1, lax) => {
@@ -3554,7 +3575,8 @@ function declutter(){
     if(!curved && !L.cap && L.text.includes(' ') && (L.split || (L.split = splitName(L.text)))){
       const split = L.split;
       const w2 = Math.max(...split.map(x => labelWidth(x) * f / LABEL_PX + L.spread * Math.max(0, x.length - 1)));
-      if(w2 < w * 0.8 && w > L.size * scale * (L.e.twoLines ? 0.75 : 0.95)){ lines = 2; w = w2; h = f * 2.5; }
+      const room2 = Math.min(L.size, L.e.labelRoom ? L.e.labelRoom * 0.95 : Infinity) * scale;
+      if(w2 < w * 0.8 && w > room2 * (L.e.twoLines ? 0.75 : 0.95)){ lines = 2; w = w2; h = f * 2.5; }
       L.e.twoLines = lines === 2;
       setLines(L, lines === 2 ? split : [L.text]);
     }
@@ -3615,9 +3637,9 @@ function declutter(){
        country is plainly big enough to hold it again. Coming back in as soon
        as there was room had it going out and back every few steps of a drag,
        and its neighbours with it. */
-    const wantSea = clash || w > across * 1.1 || (L.e.wasSea && w > across * 0.8);
+    const wantSea = L.callout || clash || w > across * 1.1 || (L.e.wasSea && w > across * 0.8);
     if(sea && L.pts && L.coast && !curved && !L.cap && wantSea){
-      const ax = L.x * scale, ay = L.y * scale, r0 = across * 0.35, far = across * 0.6 + h * 2.5 + 6;
+      const ax = L.x * scale, ay = L.y * scale, r0 = across * 0.35, far = across * 0.6 + h * (L.callout ? 9 : 2.5) + 6;
       let pick = null;
       /* Where it was put last time, as a place on the globe, kept exactly while
          it still works and the zoom has not moved on - so as the map is
@@ -3634,10 +3656,10 @@ function declutter(){
              is a line, and a name sitting near one of them flicked off and on
              at each step of a drag as the map slid it back and forth across. */
           const hx2 = (b1 - b0) * 0.12 + 2, hy2 = (c1 - c0) * 0.2 + 1;
-          if(wet(b0 + pad, c0, b1 - pad, c1, true) && hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h, true) &&
+          if(wet(b0 + pad, c0, b1 - pad, c1, true) && (L.callout || hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h, true)) &&
              shoreIn((b0 + pad + hx2) / scale, (c0 + hy2) / scale, (b1 - pad - hx2) / scale, (c1 - hy2) / scale) === 0 &&
              !clashes(b0 + hx2, c0 + hy2, b1 - hx2, c1 - hy2) &&
-             nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale, 1.05))
+             (L.callout ? leaderOK(L, b0, c0, b1, c1, h) : nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale, 1.05)))
             pick = [0, cx, cy, b0, c0, b1, c1, L.e.seaDir];
         }
       }
@@ -3654,9 +3676,9 @@ function declutter(){
           const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
           if(!wet(b0 + pad, c0, b1 - pad, c1)) continue;
           if(shoreIn((b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale) > 0) continue;
-          if(!hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h)) break;
+          if(!L.callout && !hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h)) break;
           if(clashes(b0, c0, b1, c1)) continue;
-          if(!nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale)) continue;
+          if(L.callout ? !leaderOK(L, b0, c0, b1, c1, h) : !nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale)) continue;
           const score = t + cost * h;
           if(!pick || score < pick[0] || n === prev) pick = [score, cx, cy, b0, c0, b1, c1, n];
           break;
@@ -3704,13 +3726,23 @@ function declutter(){
       const fits = !opening && Math.min(one, two) <= Math.min(L.size, L.e.labelRoom ? L.e.labelRoom * 0.95 : Infinity) * scale2 * (L.e.lblMode === 'full' ? 1.15 : 1);
       /* and the abbreviation too for a name that fits its state but is
          crowded off by its neighbours' - Indiana between Illinois and Ohio */
-      const modes = fits ? ['full', 'abbr'] : (sea && L.pts && !opening ? ['sea', 'abbr'] : ['abbr']);
+      /* failing that, for a state on the coast, its whole name further out
+         in the water with a fine line to it - as an atlas does round a
+         crowded coast - before its abbreviation */
+      /* (and only once zoomed in well past the whole country - further out
+         there are too many to stack in the Atlantic in any order a reader
+         can follow, and the abbreviations do better) */
+      const small = L.size * scale2 < one * 1.25 && k >= fitZoom() * 3;
+      const modes = fits ? ['full', 'abbr'] : (sea && L.pts && !opening ? (small ? ['sea', 'callout', 'abbr'] : ['sea', 'abbr']) : ['abbr']);
       for(const m of modes){
         setText(L, m === 'abbr' ? L.abbr : L.full);
+        L.callout = m === 'callout';
+        if(L.callout && L.e.lblMode !== 'callout') L.e.seaLL = null;
         r = place(L);
         L.e.lblMode = m;
-        if(m === 'abbr' || (m === 'sea' ? L.sea : !r.clash)) break;
+        if(m === 'abbr' || (m === 'sea' || m === 'callout' ? L.sea : !r.clash)) break;
       }
+      L.callout = false;
       /* an abbreviation crowded by a neighbour's name - RI by Connecticut's -
          may move a little within its own state to clear it */
       if(L.e.lblMode === 'abbr' && r.clash && !L.sea && L.pts){
@@ -3743,6 +3775,27 @@ function declutter(){
     L.on.style.display = '';
     L.on.style.opacity = clash ? '0' : '';
     L.e.lblShown = !clash; L.shown = !clash;
+    /* A leader: on the states and counties maps, a name set out in the water
+       away from its place gets a fine line from the name to the middle of
+       the place, so it cannot be taken for its neighbour's. */
+    if(L.N){
+      let want = false;
+      if(!clash && L.sea && !worldMap()){
+        const bx0 = x0 / scale, by0 = y0 / scale, bx1 = x1 / scale, by1 = y1 / scale;
+        const tx = Math.max(bx0, Math.min(bx1, L.x)), ty = Math.max(by0, Math.min(by1, L.y));
+        if(Math.hypot(tx - L.x, ty - L.y) * scale > LABEL_PX * 1.4){
+          want = true;
+          if(!L.N.ld){ L.N.ld = document.createElementNS(NS, 'line'); L.N.ld.setAttribute('class', 'leader'); layerLabels.insertBefore(L.N.ld, layerLabels.firstChild.nextSibling); }
+          /* from just short of the name to the place */
+          const dx = L.x - tx, dy = L.y - ty, d = Math.hypot(dx, dy) || 1, g = 3 / scale;
+          L.N.ld.setAttribute('x1', (tx + dx / d * g).toFixed(2)); L.N.ld.setAttribute('y1', (ty + dy / d * g).toFixed(2));
+          L.N.ld.setAttribute('x2', L.x.toFixed(2)); L.N.ld.setAttribute('y2', L.y.toFixed(2));
+          L.N.ld.style.display = '';
+          leaders.push(leaderOf(L, x0, y0, x1, y1));
+        }
+      }
+      if(!want && L.N.ld) L.N.ld.style.display = 'none';
+    }
     /* A name left out still keeps its spot from smaller ones: with Italy's
        crowded out, Monaco's fitted the gap, which put the smallest name on
        the map where the bigger one should be. */
