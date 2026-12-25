@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v256</span>
+      <span id="build" class="caps">build 25 dec · v257</span>
     </div>
   </div>
 </div>
@@ -2782,9 +2782,20 @@ function drawLabels(){
       }
       L.pts = pts;
     } else if(!e.isCap && e.d && boardPaths()){
-      const all = e.bpts || (e.bpts = pathPoints(e.d)), step = Math.max(1, Math.ceil(all.length / 600)) * 2, pts = [];
-      for(let i = 0; i + 1 < all.length; i += step) pts.push(all[i], all[i + 1]);
-      L.pts = pts;
+      /* filled in along each straight stretch - a state's border can be one
+         line from end to end, and a side read from its two ends alone looked
+         bent (Tennessee's) */
+      if(!e.densePts){
+        const pts = [], rings = boardRings(e);
+        let len = 0; for(const r of rings) for(let i = 0; i < r.length; i++){ const q = r[(i + 1) % r.length]; len += Math.hypot(q[0] - r[i][0], q[1] - r[i][1]); }
+        const stepL = Math.max(0.5, len / 500);
+        for(const r of rings) for(let i = 0; i < r.length; i++){
+          const p0 = r[i], q = r[(i + 1) % r.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p0[0], q[1] - p0[1]) / stepL));
+          for(let j = 0; j < n; j++) pts.push(p0[0] + (q[0] - p0[0]) * j / n, p0[1] + (q[1] - p0[1]) * j / n);
+        }
+        e.densePts = pts;
+      }
+      L.pts = e.densePts;
     }
     if(e.isUS && US_ABBR[e.name]){ L.abbr = US_ABBR[e.name]; L.full = text; }
     /* a long, thin place gets a second copy of its name, set along a gentle
@@ -3164,6 +3175,13 @@ function fitCurve(L, w, h, f, scale){
   const pt = t => { const v = gg[0] + gg[1] * t + gg[2] * t * t, u = t * W / 2; return [cx2 + u * cG - v * sG, cy2 + u * sG + v * cG]; };
   const a = pt(t0 - 1), b = pt(t0 + 1), m = pt(t0);
   const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
+  /* A place that runs level and does not bend gets a level name: Tennessee's
+     straight borders gave nothing to curve along, and its name arched for no
+     reason. A curve is for a name that has a bend or a slant to follow. */
+  { const chord = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const sag = Math.abs((b[0] - a[0]) * (m[1] - a[1]) - (b[1] - a[1]) * (m[0] - a[0])) / chord;
+    const slant = Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0]));
+    if(slant < 12 * RAD && (sag < chord / 22 || G.flat)) return false; }
   if(G.between) for(const t of [-1, -0.5, 0, 0.5, 1]){ const q = pt(t0 + t); if(seaAt(q[0], q[1]) === 1) return false; }
   /* a gentle curve only: one turning through more than two-fifths of a right
      angle end to end reads as a name falling off its place */
@@ -3200,15 +3218,15 @@ function fitCurve(L, w, h, f, scale){
    back - the way back unrolled round its centre, so a line near the map's
    edge stays in one piece, and refused if it would run over the edge */
 function geoToLL(G){
-  if(!worldMap()) return {line: G.line.map(p => [p[0], p[1]]), im: G.im, between: G.between, board: true};
+  if(!worldMap()) return {line: G.line.map(p => [p[0], p[1]]), im: G.im, between: G.between, flat: G.flat, board: true};
   const ll = ([x, y]) => { const lat = latOfY(y); return [wrapLon(lam0 + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat]; };
-  return {line: G.line.map(ll), im: G.im, between: G.between};
+  return {line: G.line.map(ll), im: G.im, between: G.between, flat: G.flat};
 }
 function geoProject(g){
   if(g.board){
     const ml = [0];
     for(let i = 1; i < g.line.length; i++) ml.push(ml[i - 1] + Math.hypot(g.line[i][0] - g.line[i - 1][0], g.line[i][1] - g.line[i - 1][1]));
-    return {line: g.line, ml, im: g.im, between: g.between};
+    return {line: g.line, ml, im: g.im, between: g.between, flat: g.flat};
   }
   /* a line that runs over the map's edge - Antarctica's goes nearly all the
      way round - is cut there, keeping the piece its centre is on, rather than
@@ -3222,10 +3240,10 @@ function geoProject(g){
   while(i1 < g.line.length - 1 && Math.abs(dOf(i1 + 1)) <= 179.5) i1++;
   const line = [];
   for(let i = i0; i <= i1; i++) line.push([wx(dOf(i), g.line[i][1]), wy(g.line[i][1])]);
-  g = {im: g.im - i0, between: g.between};
+  g = {im: g.im - i0, between: g.between, flat: g.flat};
   const ml = [0];
   for(let i = 1; i < line.length; i++) ml.push(ml[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  return {line, ml, im: g.im, between: g.between};
+  return {line, ml, im: g.im, between: g.between, flat: g.flat};
 }
 /* The fixed part: which stretch of the spine, the coasts either side, the
    halfway line between them - or, failing two coasts, a curve down the spine
@@ -3360,6 +3378,10 @@ function curveGeometry(L){
     for(let i = 0; i <= 40; i++){ const u = ulo + (uhi - ulo) * i / 40; line.push(at(u)); if(Math.abs(u - uc) < bestD){ bestD = Math.abs(u - uc); im = i; } }
     G = {line, im, between: false};
   }
+  /* whether the place itself bends: its two long sides, coast or border,
+     each fitted with a curve - straight sides (Tennessee's) mean a place that
+     does not, whatever its middle line wanders */
+  G.flat = used.length > 0 && used.every(x => Math.abs(x.fit[2]) < 2 * H / 30);
   if(LABELLAB) L.dbg = {i0, i1, cF, sF, mx, my, um, H, used, R, midline, mids: mids.map(([wv, v]) => toB(um + wv * H, v)),
     side: (fit, wv) => toB(um + wv * H, fit[0] + fit[1] * wv + fit[2] * wv * wv)};
   return G;
@@ -3574,7 +3596,9 @@ function declutter(){
        that was not can take it - without that, names at the edge of fitting
        flicked on and off at every step of a drag. */
     const was = L.e.lblShown;
-    const hx = (x1 - x0) * 0.12 + 2, hy = (y1 - y0) * 0.2 + 1;
+    /* by the size of the type, not of the box - a two-line name's box is tall,
+       and a fifth of it let North and South Carolina's names overlap */
+    const hx = Math.min((x1 - x0) * 0.12, f * 0.6) + 2, hy = Math.min((y1 - y0) * 0.2, f * 0.25) + 1;
     let clash = was ? clashes(x0 + hx, y0 + hy, x1 - hx, y1 - hy) : clashes(x0 - hx, y0 - hy, x1 + hx, y1 + hy);
     /* Out to sea. A name too big for its country - Belize, El Salvador, the
        Caribbean islands, the Gulf states - would sit across its neighbours,
@@ -3674,10 +3698,13 @@ function declutter(){
       const one = labelWidth(L.full) * f / LABEL_PX;
       const split = L.full.includes(' ') ? splitName(L.full) : null;
       const two = split ? Math.max(...split.map(x => labelWidth(x) * f / LABEL_PX)) : Infinity;
-      const fits = Math.min(one, two) <= Math.min(L.size, L.e.labelRoom ? L.e.labelRoom * 0.95 : Infinity) * scale2 * (L.e.lblMode === 'full' ? 1.15 : 1);
+      /* at the opening view, the whole country at once, every state by its
+         abbreviation - a few full names among them made the east a jumble */
+      const opening = k < fitZoom() * 1.35;
+      const fits = !opening && Math.min(one, two) <= Math.min(L.size, L.e.labelRoom ? L.e.labelRoom * 0.95 : Infinity) * scale2 * (L.e.lblMode === 'full' ? 1.15 : 1);
       /* and the abbreviation too for a name that fits its state but is
          crowded off by its neighbours' - Indiana between Illinois and Ohio */
-      const modes = fits ? ['full', 'abbr'] : (sea && L.pts ? ['sea', 'abbr'] : ['abbr']);
+      const modes = fits ? ['full', 'abbr'] : (sea && L.pts && !opening ? ['sea', 'abbr'] : ['abbr']);
       for(const m of modes){
         setText(L, m === 'abbr' ? L.abbr : L.full);
         r = place(L);
