@@ -1002,7 +1002,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v263</span>
+      <span id="build" class="caps">build 25 dec · v264</span>
     </div>
   </div>
 </div>
@@ -2968,6 +2968,7 @@ function setLines(L, lines){
     /* lines spaced a little more than the type is tall: "Greater" and
        "Manchester" touched at 1.15 */
     ts.setAttribute('dy', i ? '1.3em' : '-0.65em');
+    L.el._linesKey = null;
     ts.textContent = x;
     L.el.appendChild(ts);
   });
@@ -3647,10 +3648,25 @@ function declutter(){
        "Island" three lines apart */
     /* (a city's name lifted off its dot the same way) */
     if(L.cap) L.el.setAttribute('dy', (-1.7 * f / scale).toFixed(4));
-    if(L.el._lines && L.el.children.length === 2){
-      const g = f / scale;
-      L.el.children[0].setAttribute('dy', (-0.65 * g).toFixed(4));
-      L.el.children[1].setAttribute('dy', (1.3 * g).toFixed(4));
+    /* Each line placed outright, not by an offset from the one before, and
+       the two made afresh whenever the size or the place changes: iPhone's
+       browser kept the spacing worked out at an earlier zoom when only the
+       offsets were changed, so the lines drifted apart one way and ran into
+       each other the other. */
+    if(L.el._lines){
+      const g = f / scale, key = g.toFixed(4) + '|' + L.x.toFixed(2) + '|' + L.y.toFixed(2) + '|' + L.el._lines;
+      if(L.el._linesKey !== key){
+        L.el._linesKey = key;
+        const parts = L.el._lines.split('\n');
+        L.el.textContent = '';
+        parts.forEach((x, i) => {
+          const ts = document.createElementNS(NS, 'tspan');
+          ts.setAttribute('x', L.x.toFixed(2));
+          ts.setAttribute('y', (L.y + (i ? 0.65 : -0.65) * g).toFixed(3));
+          ts.textContent = x;
+          L.el.appendChild(ts);
+        });
+      }
     }
     let x0, x1, y0, y1;
     if(curved){
