@@ -16,6 +16,8 @@
    npm i topojson-client@3 polygon-clipping@0.15 world-atlas@2
    node tools/build-us-hi.mjs node_modules/world-atlas/countries-10m.json us-ents.json
 
+   node tools/build-us-hi.mjs ... us-ents.json us-ctx.txt
+   us-ctx.txt is US_CTX, the board's land round the country.
    us-ents.json is the board's states - code, name, d - dumped from the page
    (US_ENTRY). Alaska and Hawaii, inset on the board, are left as they are. */
 import fs from 'fs';
@@ -33,6 +35,13 @@ const proj = ([lon, lat]) => [S*PS*RAD*(lon - LAM)*nl(lat*RAD) + OX, -S*PS*nfy(l
 const T = JSON.parse(fs.readFileSync(process.argv[2]));
 const usa = topo.feature(T, T.objects.countries).features.find(f => f.properties.name === 'United States of America');
 const ents = JSON.parse(fs.readFileSync(process.argv[3]));
+/* the board's land round the country - Canada, Mexico - so the states keep
+   their own line where they meet it: the fine outline's land border does not
+   quite match the board's, and cut to it Maine pulled away from Canada and
+   showed a strip of sea between */
+const ctxPts = process.argv[4] ? (fs.readFileSync(process.argv[4], 'utf8').match(/-?\d+(?:\.\d+)?/g) || []).map(Number) : [];
+const CG = new Map(); for(let i = 0; i + 1 < ctxPts.length; i += 2){ const kk = Math.floor(ctxPts[i] / 4) + ',' + Math.floor(ctxPts[i+1] / 4); if(!CG.has(kk)) CG.set(kk, []); CG.get(kk).push(ctxPts[i], ctxPts[i+1]); }
+const nearCtx = (x, y, lim) => { for(let a = -1; a <= 1; a++) for(let b = -1; b <= 1; b++){ const bk = CG.get((Math.floor(x/4)+a) + ',' + (Math.floor(y/4)+b)); if(bk) for(let i = 0; i < bk.length; i += 2) if(Math.hypot(bk[i]-x, bk[i+1]-y) < lim) return true; } return false; };
 
 function dp(r, tol){ const n = r.length; if(n < 5) return r; const keep = new Uint8Array(n); keep[0] = keep[n-1] = 1; const st = [[0, n-1]], t2 = tol*tol;
   while(st.length){ const [a, b] = st.pop(); let best = -1, bd = t2; const [ax, ay] = r[a], [bx, by] = r[b], dx = bx-ax, dy = by-ay, L = dx*dx+dy*dy;
@@ -77,7 +86,7 @@ const out = {};
 for(const e of LOWER){
   let mp = pc.intersection(coarseState.get(e.code), fine);
   /* keep what the fine outline loses by the lakes - their shores stay coarse */
-  const lost = pc.difference(coarseState.get(e.code), fine).filter(p => inLakes(centre(p[0])));
+  const lost = pc.difference(coarseState.get(e.code), fine).filter(p => inLakes(centre(p[0])) || p[0].some(([x, y]) => nearCtx(x, y, 2)));
   for(const p of lost) mp = pc.union(mp, [p]);
   for(const p of given.get(e.code)) mp = pc.union(mp, [p]);
   out[e.code] = mp.map(poly => poly.map(r => 'M' + r.slice(0, -1).map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join('L') + 'Z').join('')).join('');

@@ -1002,7 +1002,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v262</span>
+      <span id="build" class="caps">build 25 dec · v263</span>
     </div>
   </div>
 </div>
@@ -3642,6 +3642,16 @@ function declutter(){
     const other = curved ? L.el : L.cel;
     if(other) other.style.display = 'none';
     L.on.setAttribute('font-size', (f / scale).toFixed(4));
+    /* the two lines of a name set apart in map units, not em: iPhone's
+       browser measured em against another size, and opened "Rhode" and
+       "Island" three lines apart */
+    /* (a city's name lifted off its dot the same way) */
+    if(L.cap) L.el.setAttribute('dy', (-1.7 * f / scale).toFixed(4));
+    if(L.el._lines && L.el.children.length === 2){
+      const g = f / scale;
+      L.el.children[0].setAttribute('dy', (-0.65 * g).toFixed(4));
+      L.el.children[1].setAttribute('dy', (1.3 * g).toFixed(4));
+    }
     let x0, x1, y0, y1;
     if(curved){
       /* spread out along the place, as an atlas letters a long country - up to
