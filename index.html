@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 24 dec · v253</span>
+      <span id="build" class="caps">build 25 dec · v254</span>
     </div>
   </div>
 </div>
@@ -2674,6 +2674,10 @@ function buildMap(){
 
 /* names printed on the map, for places already settled */
 const LABEL_AT = 2.2;
+/* how far in names start to show: on the world map once it is zoomed past its
+   opening view, but on the states map from the start - its abbreviations fit
+   even the whole country at once */
+const labelAt = () => S.mode === 'states' ? 0.5 : LABEL_AT;
 const LABEL_PX = 10;                 // on screen, whatever the zoom
 let labelList = [];
 /* Names are never cut off - "Saint Vincent and..." tells you nothing. The
@@ -2714,7 +2718,7 @@ const US_ABBR = {Alabama:'AL',Alaska:'AK',Arizona:'AZ',Arkansas:'AR',California:
   'District of Columbia':'DC'};
 let labelDefs = null;
 function drawLabels(){
-  const on = k >= LABEL_AT;
+  const on = k >= labelAt();
   layerLabels.classList.toggle('hide', !on);
   if(!on){ layerLabels.textContent = ''; labelNodes.clear(); labelDefs = null; labelList = []; const lab = document.getElementById('labellab'); if(lab) lab.textContent = ''; return; }
   const want = targets().filter(e=>{
@@ -4334,7 +4338,7 @@ function applyView(){
   placeZoom();
   syncZoomKeys();
   paintReach();
-  if(layerLabels.classList.contains('hide') === (k >= LABEL_AT)) drawLabels();
+  if(layerLabels.classList.contains('hide') === (k >= labelAt())) drawLabels();
 }
 /* The globe turns rather than slides, so there is no sideways limit - but
    there is still a top and a bottom, and no reason to show empty sea past
