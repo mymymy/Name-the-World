@@ -1003,7 +1003,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v267</span>
+      <span id="build" class="caps">build 25 dec · v268</span>
     </div>
   </div>
 </div>
@@ -1679,6 +1679,30 @@ function partial(text){
 
 /* ============ map ============ */
 const scene = $('#scene'), svg = $('#map'), wrap = $('#mapwrap');
+/* The map's box on the screen, read once and kept. Asked for after the names
+   had been moved and resized, it made the browser lay the whole page out
+   again - several times a frame while the map was dragged or pinched, which
+   was most of why it lagged. */
+let wrapRectCache = null;
+function wrapRect(){ return wrapRectCache || (wrapRectCache = wrap.getBoundingClientRect()); }
+/* and the same for where the map's own drawing sits on the screen - the scene
+   inside it moves and scales, the drawing itself does not. Neither changes as
+   the map is dragged or pinched, so both are kept until something moves the
+   map's box itself: it being resized, the page scrolling, or refitting. Read
+   once a frame instead, the first read came after the frame's drawing had
+   already changed the page, and still cost a full layout every frame. */
+let svgCTMCache = null;
+function svgCTM(){ return svgCTMCache || (svgCTMCache = svg.getScreenCTM()); }
+let viewCache = null;
+function viewDims(){
+  return viewCache || (viewCache = (() => { const vv = window.visualViewport;
+    return {w: window.innerWidth, full: window.innerHeight, vv: vv ? vv.offsetTop + vv.height : Infinity}; })());
+}
+const dropWrapRect = () => { wrapRectCache = null; svgCTMCache = null; viewCache = null; };
+window.addEventListener('resize', dropWrapRect);
+window.addEventListener('scroll', dropWrapRect, {passive: true});
+if(window.visualViewport){ visualViewport.addEventListener('resize', dropWrapRect); visualViewport.addEventListener('scroll', dropWrapRect); }
+if(window.ResizeObserver) new ResizeObserver(dropWrapRect).observe(wrap);
 let k=1, tx=0, ty=0;
 const nodes = {};
 const worldPaths = [], worldDots = [];
@@ -1826,6 +1850,9 @@ function drawWorld(){
   /* half a pixel of the screen itself, which on a phone is a third or a
      quarter of a CSS pixel; in board units */
   const lod = LOD_DEVICE_PX / (window.devicePixelRatio || 1) / (uu || 1);
+  /* the same window in board units, for ringPath to leave out what is past it */
+  let clip = null;
+  if(win){ const ya = wy(win[2]), yb = wy(win[1]); clip = [1000 - win[0], 1000 + win[0], Math.min(ya, yb) - 24, Math.max(ya, yb) + 24]; }
   for(let i=0;i<worldPaths.length;i++){
     const [e,p,h] = worldPaths[i];
     if(win && !onScreenBox(e.box, win)){
@@ -1847,7 +1874,9 @@ function drawWorld(){
       e.at = null; e.lifted = false;
       continue;
     }
+    clipWin = clip;
     const d = e.held ? heldPath(e, minU) : (hiRings(e) || e.rings).map(r=>ringPath(lodOf(r, lod), 0)).join('');
+    clipWin = null;
     if(!e.held) e.at = outerPoints(e, uu, win);
     p.setAttribute('d', d); h.setAttribute('d', d);
     if(e.code === selShape()) setSelRing(d);      // it moves with the map like the rest
@@ -1963,7 +1992,7 @@ function viewWindow(){
      script has already moved past, so a shape the window has written off may
      still be in view - and would sit there with the geometry it had before. */
   if(scene.classList.contains('ease')) return null;
-  const r = wrap.getBoundingClientRect(), m = svg.getScreenCTM();
+  const r = wrapRect(), m = svgCTM();
   if(!m || !m.a || !m.d) return null;
   const vx = sx => (sx - m.e)/m.a, vy = sy => (sy - m.f)/m.d;
   return [Math.abs(boardX(vx(r.right)) - boardX(vx(r.left)))/2 + 24,   // room for the halo
@@ -2386,6 +2415,7 @@ function lodOf(r, tolU){
   for(let i = 0; i < n; i++) if(keep[i]) out.push(r[i]);
   return cache[lvl] = out.length >= 4 ? out : r;
 }
+let clipWin = null;
 function ringPath(r, q){
   if(r.polar){
     /* A ring round a pole is the one shape that has no outside edge: it wraps
@@ -2438,21 +2468,39 @@ function ringPath(r, q){
      number to format per point. At the opening view that was most of what
      building the coastlines cost. */
   if(!q){
-    const pre = r.pre || (r.pre = (()=>{ const fx = new Float64Array(n), lon = new Float64Array(n), ys = new Array(n);
-      for(let i=0;i<n;i++){ const la = r[i][1]; lon[i] = r[i][0]; fx[i] = PS*RAD*nl(la*RAD); ys[i] = ',' + f1(wy(la)); }
-      return {fx, lon, ys}; })());
-    const {fx, lon, ys} = pre;
-    let out = 'M', prev = 0, first = 0, cut = false;
+    const pre = r.pre || (r.pre = (()=>{ const fx = new Float64Array(n), lon = new Float64Array(n), ys = new Array(n), yn = new Float64Array(n);
+      for(let i=0;i<n;i++){ const la = r[i][1]; lon[i] = r[i][0]; fx[i] = PS*RAD*nl(la*RAD); yn[i] = wy(la); ys[i] = ',' + f1(yn[i]); }
+      return {fx, lon, ys, yn}; })());
+    const {fx, lon, ys, yn} = pre;
+    /* Close in, most of a big country's coast is off the screen, and was
+       written out point by point all the same - with the fine coastlines that
+       was four times what the screen could show. A stretch that stays out past
+       one side of the screen is drawn as a straight line between its ends
+       instead: the line is out past that side too, so nothing inside changes,
+       not the fill nor the edge. */
+    const W = clipWin;
+    let out = 'M', prev = 0, first = 0, cut = false, run = 0, held = -1, held1 = 0, kept = 0;
     for(let i=0;i<n;i++){
       let d = lon[i] - lam0;
       if(d < -180) d += 360; else if(d >= 180) d -= 360;
       if(i === 0) first = d;
       else if(Math.abs(d - prev) > 180){ cut = true; break; }
       prev = d;
-      out += (i ? 'L' : '') + (Math.round((1000 + d*fx[i])*10)/10) + ys[i];
+      const x = 1000 + d*fx[i];
+      if(W){
+        const y = yn[i];
+        const c = (x < W[0] ? 1 : 0) | (x > W[1] ? 2 : 0) | (y < W[2] ? 4 : 0) | (y > W[3] ? 8 : 0);
+        if(run & c){ run &= c; held = i; held1 = x; continue; }
+        if(held >= 0){ out += 'L' + (Math.round(held1*10)/10) + ys[held]; kept++; held = -1; }
+        run = c;
+      }
+      out += (kept++ ? 'L' : '') + (Math.round(x*10)/10) + ys[i];
     }
     if(!cut && n > 1 && Math.abs(first - prev) > 180) cut = true;
-    if(!cut) return n >= 3 ? out + 'Z' : '';
+    if(!cut){
+      if(held >= 0){ out += 'L' + (Math.round(held1*10)/10) + ys[held]; kept++; }
+      return kept >= 3 ? out + 'Z' : '';
+    }
   }
   let cut=false, prev=wrapLon(r[0][0]-lam0);
   const first=prev;
@@ -2855,7 +2903,7 @@ function drawLabels(){
     labelNodes.delete(code);
   }
   curveBudget = Infinity;
-  if(worldMap()) buildShoreGrid(); else boardSea();
+  if(worldMap()) checkShoreGrid(); else boardSea();
   /* curves still to work out: another pass, in a moment */
   if(curveMore && !curveTimer) curveTimer = setTimeout(()=>{ curveTimer = 0; if(labelList.length) drawLabels(); }, 30);
   /* the bigger the place, the first claim on the room for its name */
@@ -3505,7 +3553,7 @@ function declutter(){
   /* read once: it measures the screen, and asked for name by name after
      names had been moved it made the browser lay the page out each time -
      the states map stuttered as it zoomed */
-  const fzKey = S.mode + '|' + S.scope + '|' + S.continent + '|' + innerWidth + 'x' + innerHeight + '|' + unitPx();
+  const fzKey = S.mode + '|' + S.scope + '|' + S.continent + '|' + viewDims().w + 'x' + viewDims().full + '|' + unitPx();
   if(labelFZ.key !== fzKey) labelFZ = {key: fzKey, v: fitZoom()};
   const FZ = labelFZ.v;
   const grid = new Map();
@@ -3548,12 +3596,13 @@ function declutter(){
     for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){ const bk = grid.get(key(i, j)); if(bk) for(const r of bk) if(segBox(A, B, r)) return false; }
     /* nor past another place's coast on the way - a line from Barbados's name
        running by St Vincent reads as St Vincent's */
-    if(shoreGrid){
+    const SG = shoreG();
+    if(SG){
       const lim = 5 / scale;
       for(let t = 0; t <= 0.85; t += 0.05){
         const x = (a[0] + v[0] * t) / scale, y = (a[1] + v[1] * t) / scale;
-        const bk = shoreGrid.get(Math.floor(x / SHORE_CELL) * 100003 + Math.floor(y / SHORE_CELL));
-        if(bk) for(let n = 0; n < bk.length; n += 3) if(bk[n + 2] !== L.e.code && Math.abs(bk[n] - x) < lim && Math.abs(bk[n + 1] - y) < lim) return false;
+        for(let m = 0, c = shoreScan(SG, x, y, x, y); m < c; m++)
+          if(SCAN_T[m] !== L.e.code && Math.abs(SCAN_X[m] - x) < lim && Math.abs(SCAN_Y[m] - y) < lim) return false;
       }
     }
     return true; };
@@ -3957,7 +4006,6 @@ function declutter(){
 }
 /* Every country's outline, a sample of it, in a grid - for telling whose
    coast a name out at sea is nearest. Made again as the map turns. */
-let shoreGrid = null;
 const SHORE_CELL = 16;
 /* A place's main pieces - the ones at least a seventh the size of its biggest -
    which a name set out at sea must sit beside. Not its far-flung islands: the
@@ -3969,6 +4017,13 @@ function mainRings(e){
   e.mainRingsOf = e.rings;
   return (e.mainRings = e.rings.filter((r, i) => A[i] >= most / 7));
 }
+/* The outline points, sampled once, in a grid by longitude and board height
+   rather than by board position. Turning the map moves every point sideways,
+   so a grid by position had to be made again on every frame of a drag - most
+   of the cost of one, even with nothing named. By longitude it stays as it
+   is, and each point is put where it is at this turn as it is read. */
+const SHORE_LON = 3, SHORE_NLON = 360 / SHORE_LON;
+let shoreRings = [], worldShoreGrid = null;
 function buildShoreGrid(){
   const g = new Map();
   for(const [e] of worldPaths){
@@ -3981,21 +4036,131 @@ function buildShoreGrid(){
          Ecuador's name is not to be set out by the Galápagos */
       const tag = main.has(r) ? e.code : '~' + e.code;
       for(let j = 0; j < r.length; j += step){
-        const p = project(r[j][0], r[j][1]);
-        const key = Math.floor(p[0] / SHORE_CELL) * 100003 + Math.floor(p[1] / SHORE_CELL);
+        const lon = wrapLon(r[j][0]), lat = r[j][1], y = wy(lat);
+        const key = Math.floor(y / SHORE_CELL) * SHORE_NLON + Math.min(SHORE_NLON - 1, Math.floor((lon + 180) / SHORE_LON));
         let b = g.get(key); if(!b) g.set(key, b = []);
-        b.push(p[0], p[1], tag);
+        b.push(lon, PS * RAD * nl(lat * RAD), y, tag);
       }
     }
   }
-  shoreGrid = g;
+  worldShoreGrid = {world: true, cells: g};
+}
+/* made again only if the outlines themselves are new - asked once a layout */
+/* The turn the names were last laid out at. The grid is read at that turn,
+   not the map's own, so a layout between drawings - the zoom changing, the
+   sea mask coming in - measures against the same coast its names were put
+   beside. */
+let shoreAt = 0;
+function checkShoreGrid(){
+  shoreAt = lam0;
+  if(worldShoreGrid && shoreRings.length === worldPaths.length && worldPaths.every(([e], i) => shoreRings[i] === e.rings)) return;
+  shoreRings = worldPaths.map(([e]) => e.rings);
+  buildShoreGrid();
+}
+/* the grid for whichever map is up */
+function shoreG(){
+  if(worldMap()) return worldShoreGrid;
+  return boardSeaCache && boardSeaCache.mode === S.mode ? boardSeaCache.grid : null;
+}
+/* Every outline point in the cells over a box in board units, put in SCAN_X,
+   SCAN_Y and SCAN_T, and how many there are. Laid out for the names this is
+   asked thousands of times a frame, so nothing is made for each asking. */
+let SCAN_X = new Float64Array(4096), SCAN_Y = new Float64Array(4096);
+const SCAN_T = [];
+/* for each row of cells, how wide a degree is at its two edges */
+const ROW0 = 64, rowFMin = new Float64Array(256).fill(NaN), rowFMax = new Float64Array(256);
+function rowF(j){
+  const i = j + ROW0;
+  if(i < 0 || i >= 256) return false;
+  if(rowFMin[i] !== rowFMin[i]){
+    const a = latOfY(j * SHORE_CELL), b = latOfY((j + 1) * SHORE_CELL);
+    const far = Math.max(Math.abs(a), Math.abs(b)), near = (a >= 0) !== (b >= 0) ? 0 : Math.min(Math.abs(a), Math.abs(b));
+    rowFMin[i] = PS * RAD * nl(far * RAD); rowFMax[i] = PS * RAD * nl(near * RAD);
+  }
+  return true;
+}
+function scanPut(n, x, y, t){
+  if(n >= SCAN_X.length){ const X = new Float64Array(n * 2), Y = new Float64Array(n * 2); X.set(SCAN_X); Y.set(SCAN_Y); SCAN_X = X; SCAN_Y = Y; }
+  SCAN_X[n] = x; SCAN_Y[n] = y; SCAN_T[n] = t;
+}
+function shoreScan(SG, x0, y0, x1, y1){
+  const j0 = Math.floor(y0 / SHORE_CELL), j1 = Math.floor(y1 / SHORE_CELL);
+  let n = 0;
+  if(!SG.world){
+    for(let i = Math.floor(x0 / SHORE_CELL), i1 = Math.floor(x1 / SHORE_CELL); i <= i1; i++)
+      for(let j = j0; j <= j1; j++){
+        const bk = SG.get(i * 100003 + j); if(!bk) continue;
+        for(let m = 0; m < bk.length; m += 3) scanPut(n++, bk[m], bk[m + 1], bk[m + 2]);
+      }
+    return n;
+  }
+  /* the same points a grid by position would have given - whole cells of it,
+     not just the box - so what is found is what it always was */
+  const cells = SG.cells, X0 = Math.floor(x0 / SHORE_CELL) * SHORE_CELL, X1 = (Math.floor(x1 / SHORE_CELL) + 1) * SHORE_CELL;
+  x0 = X0; x1 = X1;
+  for(let j = j0; j <= j1; j++){
+    /* the longitudes the box spans along this row: widest where a degree is
+       narrowest, at whichever edge of the row is nearer a pole */
+    if(!rowF(j)) continue;
+    const fMin = rowFMin[j + ROW0], fMax = rowFMax[j + ROW0];
+    const dLo = Math.max(-180, (x0 - 1000) / (x0 < 1000 ? fMin : fMax)), dHi = Math.min(180, (x1 - 1000) / (x1 > 1000 ? fMin : fMax));
+    if(!(dHi >= dLo)) continue;
+    const c0 = Math.floor((shoreAt + dLo + 180) / SHORE_LON), c1 = Math.min(Math.floor((shoreAt + dHi + 180) / SHORE_LON), c0 + SHORE_NLON - 1);
+    for(let c = c0; c <= c1; c++){
+      const bk = cells.get(j * SHORE_NLON + ((c % SHORE_NLON) + SHORE_NLON) % SHORE_NLON); if(!bk) continue;
+      for(let m = 0; m < bk.length; m += 4){
+        let d = bk[m] - shoreAt;
+        if(d < -180) d += 360; else if(d >= 180) d -= 360;
+        const x = 1000 + d * bk[m + 1];
+        if(x >= X0 && x < X1) scanPut(n++, x, bk[m + 2], bk[m + 3]);
+      }
+    }
+  }
+  return n;
 }
 /* Is this box, out at sea, plainly nearer its own country than any other?
    Measured in board units to the nearest outline point of each. A name in
    the Gulf of Thailand nearer Cambodia than Vietnam says Cambodia, whatever
    it reads. */
+/* Both are asked thousands of times a frame while names are laid out, and
+   mostly the same questions as the frame before: as the globe turns, a name's
+   places to try stay where they were on the globe. So each answer is kept,
+   by where the box is on the globe and how big it is, and given again until
+   the map has turned some way from where it was worked out - turning hardly
+   changes how far one point is from the next, only where both are drawn.
+   Each answer is kept for a slightly different turn, so they do not all fall
+   due on the same frame. */
+const shoreFx = new Map();
+function shoreKey(SG, tag, x0, y0, x1, y1, more){
+  const yc = (y0 + y1) / 2, xc = (x0 + x1) / 2;
+  let at = xc;
+  if(SG.world){
+    const yk = Math.round(yc * 4);
+    let fx = shoreFx.get(yk);
+    if(fx === undefined) shoreFx.set(yk, fx = PS * RAD * nl(latOfY(yk / 4) * RAD));
+    at = wrapLon((xc - 1000) / fx + shoreAt) * 200;
+  }
+  return tag + '|' + Math.round(at) + '|' + Math.round(yc * 20) + '|' + Math.round((x1 - x0) * 20) + '|' + Math.round((y1 - y0) * 20) + '|' + more;
+}
+function shoreRecall(SG, key){
+  const memo = SG.memo; if(!memo) return undefined;
+  const m = memo.get(key);
+  return m && Math.abs(wrapLon(shoreAt - m[1])) < m[2] ? m[0] : undefined;
+}
+function shoreKeep(SG, key, v){
+  const memo = SG.memo || (SG.memo = new Map());
+  if(memo.size > 40000) memo.clear();
+  memo.set(key, [v, shoreAt, SG.world ? 6 + memo.size % 7 : Infinity]);
+  return v;
+}
 function nearestIsOwn(code, x0, y0, x1, y1, reach, ratio = 0.8){
-  if(!shoreGrid) return true;
+  const SG = shoreG();
+  if(!SG) return true;
+  const key = shoreKey(SG, code, x0, y0, x1, y1, Math.round(reach * 20) + '|' + ratio);
+  const was = shoreRecall(SG, key);
+  return was !== undefined ? was : shoreKeep(SG, key, nearestIsOwnNow(SG, code, x0, y0, x1, y1, reach, ratio));
+}
+function nearestIsOwnNow(SG, code, x0, y0, x1, y1, reach, ratio){
   /* taken from each end of the name and its middle, not the box as a whole -
      South Korea's name out in the Sea of Japan touched its own coast at one
      end and ran most of the way to Japan's at the other. The search widens
@@ -4007,14 +4172,9 @@ function nearestIsOwn(code, x0, y0, x1, y1, reach, ratio = 0.8){
     let own = Infinity, other = Infinity;
     for(let R = reach, tries = 0; own === Infinity && tries < 4; R *= 2, tries++){
       other = Infinity;
-      const i0 = Math.floor((x - R) / SHORE_CELL), i1 = Math.floor((x + R) / SHORE_CELL);
-      const j0 = Math.floor((ym - R) / SHORE_CELL), j1 = Math.floor((ym + R) / SHORE_CELL);
-      for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
-        const bk = shoreGrid.get(i * 100003 + j); if(!bk) continue;
-        for(let n = 0; n < bk.length; n += 3){
-          const d = (bk[n] - x) ** 2 + (bk[n + 1] - ym) ** 2;
-          if(bk[n + 2] === code){ if(d < own) own = d; } else if(d < other) other = d;
-        }
+      for(let m = 0, n = shoreScan(SG, x - R, ym - R, x + R, ym + R); m < n; m++){
+        const d = (SCAN_X[m] - x) ** 2 + (SCAN_Y[m] - ym) ** 2;
+        if(SCAN_T[m] === code){ if(d < own) own = d; } else if(d < other) other = d;
       }
     }
     if(own === Infinity) return false;
@@ -4030,14 +4190,14 @@ function nearestIsOwn(code, x0, y0, x1, y1, reach, ratio = 0.8){
    coarse, a few kilometres a cell, and close in a small island can fall
    between its cells and have a name written across it */
 function shoreIn(x0, y0, x1, y1){
-  if(!shoreGrid) return 0;
+  const SG = shoreG();
+  if(!SG) return 0;
+  const key = shoreKey(SG, '#', x0, y0, x1, y1, '');
+  const was = shoreRecall(SG, key);
+  if(was !== undefined) return was;
   let n = 0;
-  for(let i = Math.floor(x0 / SHORE_CELL); i <= Math.floor(x1 / SHORE_CELL); i++)
-    for(let j = Math.floor(y0 / SHORE_CELL); j <= Math.floor(y1 / SHORE_CELL); j++){
-      const bk = shoreGrid.get(i * 100003 + j); if(!bk) continue;
-      for(let m = 0; m < bk.length; m += 3) if(bk[m] >= x0 && bk[m] <= x1 && bk[m + 1] >= y0 && bk[m + 1] <= y1) n++;
-    }
-  return n;
+  for(let m = 0, c = shoreScan(SG, x0, y0, x1, y1); m < c; m++){ const px = SCAN_X[m], py = SCAN_Y[m]; if(px >= x0 && px <= x1 && py >= y0 && py <= y1) n++; }
+  return shoreKeep(SG, key, n);
 }
 /* the ways out to sea, best first: beside, then the corners, then above and
    below - each with what it costs over the distance, in line heights */
@@ -4214,12 +4374,11 @@ function boardSea(){
   const grid = new Map(), put = (x, y, tag) => { const kk = Math.floor(x / SHORE_CELL) * 100003 + Math.floor(y / SHORE_CELL); let bk = grid.get(kk); if(!bk) grid.set(kk, bk = []); bk.push(x, y, tag); };
   for(const e of B.list){ const pts = e.bpts || (e.bpts = pathPoints(e.d)); for(let i = 0; i < pts.length; i += 2) put(pts[i], pts[i + 1], e.code); }
   const cp = pathPoints(B.ctx); for(let i = 0; i < cp.length; i += 2) put(cp[i], cp[i + 1], '~ctx');
-  shoreGrid = grid;
-  return (boardSeaCache = {board: true, mode: S.mode, x0, y0, f, w: W, h: H, d: dd});
+  return (boardSeaCache = {board: true, mode: S.mode, x0, y0, f, w: W, h: H, d: dd, grid});
 }
 let unitCache = 0;
 function unitPx(){
-  if(!unitCache){ const m = svg.getScreenCTM(); unitCache = (m && m.a) ? m.a : 0.2; }
+  if(!unitCache){ const m = svgCTM(); unitCache = (m && m.a) ? m.a : 0.2; }
   return unitCache;
 }
 function sizeLabels(){
@@ -4526,7 +4685,7 @@ function worldFill(){
      whole of the map, so being able to see all of them at once is the game -
      turning to look for Oceania is a different, worse one. */
   if(S.mode === 'continents') return 1;
-  const r = wrap.getBoundingClientRect(), u = unitPx();
+  const r = wrapRect(), u = unitPx();
   if(!u || !r.height || r.height <= r.width*0.95) return 1;
   return Math.max(1, Math.min(40, 0.97*usableBand()/(1000*u)));
 }
@@ -4595,7 +4754,7 @@ const isPlate = () => !!PLATES[S.mode];
 function layoutPlate(){
   const P = PLATES[S.mode];
   if(!P){ plateBox = null; return; }
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   if(!r.width || !r.height) return;
   const B = P.box();
   const w = B[2]-B[0], h = B[3]-B[1];
@@ -4647,7 +4806,10 @@ function layoutPlate(){
 
 /* --- view --- */
 const OVER_X = 500, OVER_Y = 420;
-function applyView(){
+/* turning: a turn() follows straight away, and lays the names out itself -
+   laying them out here as well did it twice a frame for every frame of a drag
+   or pinch on the globe, the first time at the turn the map had just left */
+function applyView(turning){
   /* on the globe there is no sideways offset to pan: horizontal position is the
      centre meridian, and this shift only keeps the middle of the map centred as
      it scales, since SVG scales about the origin */
@@ -4655,11 +4817,11 @@ function applyView(){
   scene.setAttribute('transform', `translate(${x.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(4)})`);
   sizeDots();
   sizeLabels();
-  declutter();
+  if(!turning) declutter();
   placeZoom();
   syncZoomKeys();
   paintReach();
-  if(layerLabels.classList.contains('hide') === (k >= labelAt())) drawLabels();
+  if(!turning && layerLabels.classList.contains('hide') === (k >= labelAt())) drawLabels();
 }
 /* The globe turns rather than slides, so there is no sideways limit - but
    there is still a top and a bottom, and no reason to show empty sea past
@@ -4670,12 +4832,12 @@ function applyView(){
    the whole height instead is what stopped a place at the foot of the map, like
    Cornwall, from being brought up above the keyboard at all. */
 function viewBottom(){
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   if(!ask.classList.contains('on')) return r.bottom;
   return Math.min(r.bottom, kbTop() - (ask.offsetHeight || 150) - 16);
 }
 function clampWorldY(){
-  const r = wrap.getBoundingClientRect(), m = svg.getScreenCTM();
+  const r = wrapRect(), m = svgCTM();
   if(!m || !m.d) return;
   const hi = (r.top - m.f)/m.d;                     // viewBox y at the top of the map area
   const lo = (viewBottom() - m.f)/m.d - 1000*k;     // ... and what the bottom edge allows
@@ -4697,7 +4859,7 @@ function boardBox(){
    never blank paper where the map should be. Smaller than the screen in either
    direction and there is nothing to choose, so it is centred there instead. */
 function clampToBox(box){
-  const r = wrap.getBoundingClientRect(), m = svg.getScreenCTM();
+  const r = wrapRect(), m = svgCTM();
   if(!m || !m.a || !m.d) return;
   const hiX = (r.left - m.e)/m.a - box[0]*k, loX = (r.right - m.e)/m.a - box[2]*k;
   const hiY = (r.top - m.f)/m.d - box[1]*k,  loY = (viewBottom() - m.f)/m.d - box[3]*k;
@@ -4740,7 +4902,7 @@ function settleView(){
 const ZOOM_PAD = 12;
 function placeZoom(){
   const el = $('#zoom'); if(!el) return;
-  const r = wrap.getBoundingClientRect(), m = svg.getScreenCTM();
+  const r = wrapRect(), m = svgCTM();
   const set = (rt, bt)=>{
     el.style.right  = Math.max(ZOOM_PAD, r.right  - Math.min(r.right,  rt) + ZOOM_PAD) + 'px';
     el.style.bottom = Math.max(ZOOM_PAD, r.bottom - Math.min(r.bottom, bt) + ZOOM_PAD) + 'px';
@@ -4756,7 +4918,7 @@ const boardX = sx => worldMap() ? (sx - 1000*(1-k))/k : (sx - tx)/k;
 const boardY = sy => (sy - ty)/k;
 function toView(cx, cy){
   const pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy;
-  const m = svg.getScreenCTM();
+  const m = svgCTM();
   return m ? pt.matrixTransform(m.inverse()) : {x:0,y:0};
 }
 /* How far in and out is worth going. Out past the point where the map fills
@@ -4768,7 +4930,7 @@ const ZOOM_FILL = 0.8, ZOOM_GIVE = 0.72, ZOOM_MAX = 40;
 function zoomFloor(){
   const box = BOARDS.includes(S.mode) && boardBox();
   if(!box) return 1;                       // the globe stops at its natural size
-  const r = wrap.getBoundingClientRect(), u = unitPx();
+  const r = wrapRect(), u = unitPx();
   if(!u || !r.width) return 1;
   return ZOOM_FILL * Math.min(r.width/((box[2]-box[0])*u), r.height/((box[3]-box[1])*u));
 }
@@ -4826,13 +4988,13 @@ function flyTo(to, ms){
     tx = REF - (cxA + (cxB-cxA)*e) * k;
     ty = REF - (cyA + (cyB-cyA)*e) * k;
     lam0 = wrapLon(from.lam0 + dl*e);
-    applyView();
+    applyView(worldMap());
     if(worldMap()) turn(); else placeFloaters();
   };
   if(!dur || (Math.abs(to.k-from.k) < 1e-4 && Math.abs(dl) < 0.5
               && Math.abs(to.ty-from.ty) < 0.5 && Math.abs(to.tx-from.tx) < 0.5)){
     k = to.k; tx = to.tx; ty = to.ty; lam0 = wrapLon(to.lam0);
-    applyView(); if(worldMap()) turn(); else placeFloaters();
+    applyView(worldMap()); if(worldMap()) turn(); else placeFloaters();
     return;
   }
   const t0 = performance.now();
@@ -4863,7 +5025,7 @@ function springBack(delay){
     if(!to) return;
     /* spring about the same point the zoom was about, so the map comes back to
        where it was rather than somewhere else the same size */
-    const r = wrap.getBoundingClientRect();
+    const r = wrapRect();
     const a = zoomAnchor || [];
     easeZoom(to,
       Math.min(r.right,  Math.max(r.left, a[0] !== undefined ? a[0] : r.left + r.width/2)),
@@ -4888,7 +5050,7 @@ function zoomTo(nk, cx, cy, soon){
     k = nk;
     lam0 = wrapLon(lam0 + before - (boardX(v.x)-1000)/scale);
     /* a pinch or a wheel sends several of these a frame; draw once for them */
-    clampView(); if(soon) turnSoon(); else { applyView(); turn(); } return;
+    clampView(); if(soon) turnSoon(); else { applyView(true); turn(); } return;
   }
   tx = v.x - (v.x - tx) * (nk/k);
   ty = v.y - (v.y - ty) * (nk/k);
@@ -4923,7 +5085,7 @@ const BOARD_PAD = 0.9;      // fitting the whole of a board is a different reque
    two that frame a place, and the fit key, which needs the number without the
    framing - so they take it from here rather than each doing the sum. */
 function zoomForSize(w, h, pad, opts){
-  const r = wrap.getBoundingClientRect(), m = svg.getScreenCTM();
+  const r = wrapRect(), m = svgCTM();
   const unit = (m && m.a) ? m.a : r.width/2000;
   const usable = usableBand(opts);
   return Math.min(pad * r.width / Math.max(0.5, w*unit),
@@ -4933,7 +5095,7 @@ function zoomForSize(w, h, pad, opts){
    their share of the screen */
 function usableBand(opts){
   const forAsk = !!(opts && opts.forAsk);
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   let hidden = hiddenBelow(r);
   if(forAsk && hidden < 60 && lastInset > 60) hidden = lastInset;   // keyboard is on its way
   const reserve = forAsk ? (ask.offsetHeight || 150) + 16 : 0;
@@ -4947,8 +5109,8 @@ function frameWorld(fr, opts){
   if(!fr) return;
   const fly = !!(opts && opts.fly);
   const from = viewNow();
-  const r = wrap.getBoundingClientRect();
-  const m = svg.getScreenCTM();
+  const r = wrapRect();
+  const m = svgCTM();
   const usable = usableBand(opts);
   const [w, h] = frameSize(fr);
 
@@ -4986,8 +5148,8 @@ function frameOn(t, opts){
   const from = viewNow();
   const forAsk = !!(opts && opts.forAsk);
   const w = b[2]-b[0], h = b[3]-b[1];
-  const r = wrap.getBoundingClientRect();
-  const m = svg.getScreenCTM();
+  const r = wrapRect();
+  const m = svgCTM();
 
   const usable = usableBand(opts);
 
@@ -5105,7 +5267,7 @@ svg.addEventListener('pointermove', ev=>{
 let turnRaf2 = 0;
 function turnSoon(){
   if(turnRaf2) return;
-  turnRaf2 = requestAnimationFrame(()=>{ turnRaf2 = 0; applyView(); turn(); letGoIfGone(); });
+  turnRaf2 = requestAnimationFrame(()=>{ turnRaf2 = 0; applyView(worldMap()); turn(); letGoIfGone(); });
 }
 /* Drag or pinch the place right off the screen and the box goes with it.
 
@@ -5125,7 +5287,7 @@ function turnSoon(){
    only runs when a hand moved the map. */
 function letGoIfGone(){
   if(!ask.classList.contains('on') || !anchorTarget) return;
-  if(!inView(anchorTarget, wrap.getBoundingClientRect())) closeAsk(true);
+  if(!inView(anchorTarget, wrapRect())) closeAsk(true);
 }
 function endPointer(ev){
   pointers.delete(ev.pointerId);
@@ -5232,7 +5394,7 @@ function paintReach(){
   c.clearRect(0, 0, reachCv.width, reachCv.height);
   clearTimeout(reachTimer);
   reachTimer = setTimeout(()=>{
-    const r = wrap.getBoundingClientRect();
+    const r = wrapRect();
     /* Three pixels, not five. The zone is not a circle and has no radius to
        draw: it is every point the whole decision answers this place for, which
        turns on the shape's own geometry, on what it is allowed to take from
@@ -5702,7 +5864,7 @@ function fitStage(){
   return zooms.findIndex(z => Math.abs(k - z) < z*0.005);
 }
 function fitZoom(){
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   const boxes = fitBoxes();
   if(boxes) return zoomForBox(boxes[0]);
   if(worldMap() && S.scope !== 'all'){
@@ -5746,7 +5908,7 @@ function syncZoomKeys(){
    that turns there is no home to go back to anyway. */
 $('#zfit').onclick = ()=>{
   closeAsk(); hideTip();
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   zoomAnchor = null;
   const boxes = fitBoxes() || [];
   if(boxes.length > 1){
@@ -5792,7 +5954,7 @@ function screenPoint(x, y){
   const m = scene.getScreenCTM(); if(!m) return null;
   const p = svg.createSVGPoint(); p.x = x; p.y = y;
   const s = p.matrixTransform(m);
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   return {x: s.x - r.left, y: s.y - r.top, w: r.width, h: r.height, top: r.top};
 }
 let lastInset = 0;
@@ -5803,9 +5965,11 @@ const ACCESSORY = 64;   // iOS floats a form bar above the keyboard and no viewp
 
 /* screen y where the keyboard - and anything iOS stacks on top of it - begins */
 function kbTop(){
-  const full = window.innerHeight;
-  const vv = window.visualViewport;
-  let limit = vv ? Math.min(vv.offsetTop + vv.height, full) : full;
+  /* the window's height and the visual viewport's are kept with the map's box
+     and dropped with it: asked for after the map has been drawn, each one makes
+     the browser lay the page out first, and zooming asks on every frame */
+  const V = viewDims(), full = V.full;
+  let limit = Math.min(V.vv, full);
   /* Nothing has shrunk, yet the input has focus on a device that types with a
      keyboard on the glass. Some hosts never report one - a page inside a frame
      on iOS is the usual case - and taking their word for it puts the box under
@@ -5925,10 +6089,13 @@ function keyboardUp(){
    header and the card are simply in view, wherever that is. */
 function fitBody(){
   const vv = window.visualViewport, b = document.body.style;
-  if(!vv || S.mode !== 'flags'){ b.top = ''; b.height = ''; b.bottom = ''; return; }
-  b.top = vv.offsetTop + 'px';
-  b.height = vv.height + 'px';
-  b.bottom = 'auto';
+  const fit = vv && S.mode === 'flags';
+  const top = fit ? vv.offsetTop + 'px' : '', height = fit ? vv.height + 'px' : '', bottom = fit ? 'auto' : '';
+  /* called on every frame of a drag, so the map's box is only read again
+     when this has actually moved it */
+  if(b.top === top && b.height === height && b.bottom === bottom) return;
+  b.top = top; b.height = height; b.bottom = bottom;
+  dropWrapRect();
 }
 function flagKeyboard(r, vv){
   tallest = Math.max(tallest, innerHeight, vv ? vv.height : 0);
@@ -5956,7 +6123,7 @@ function layoutFlags(){
   const VARS = ['--cardl','--cardb','--toolsb','--tipb','--boxb'];
   fitBody();
   if(S.mode !== 'flags'){ VARS.forEach(v=>wrap.style.removeProperty(v)); return; }
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   /* Measured from the top of what is showing, not of the page: when iOS has
      shoved the page up, offsetTop is how far, and counting it put Next that far
      down, under the strip. Wrong the other way, this only leaves a gap. */
@@ -5985,7 +6152,7 @@ function placeFloaters(){
   layoutFlags();
   if(!anchorTarget) return;
   const a = anchorFor(anchorTarget); if(!a) return;
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   const top = screenPoint(a.x, a.top), bot = screenPoint(a.x, a.bottom);
   if(!top) return;
   const held = onScreen(top, r) || onScreen(bot, r);
@@ -6304,7 +6471,7 @@ const CONFETTI = [getComputedStyle(document.documentElement).getPropertyValue('-
 let bits = [], bitsRaf = 0;
 function sizeCanvas(){
   if(!ctx) return;
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(r.width*dpr); canvas.height = Math.round(r.height*dpr);
   canvas.style.width = r.width+'px'; canvas.style.height = r.height+'px';
@@ -6325,7 +6492,7 @@ function burst(x, y, n){
 function burstOn(t, n){
   if(calm || !ctx) return;
   const a = anchorFor(t);
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   let x = r.width/2, y = r.height/2;
   if(a){
     const s = screenPoint(a.x, (a.top + a.bottom)/2);
@@ -6336,7 +6503,7 @@ function burstOn(t, n){
 }
 function tickConfetti(){
   if(!ctx){ bits = []; bitsRaf = 0; return; }
-  const r = wrap.getBoundingClientRect();
+  const r = wrapRect();
   ctx.clearRect(0,0,r.width,r.height);
   bits = bits.filter(b=>{
     b.life++; b.vy += 0.24; b.vx *= 0.992; b.vy *= 0.992;
@@ -6462,7 +6629,7 @@ function floatLabel(t, text){
   const el = document.createElement('div');
   el.className = calm ? 'plus soft' : 'plus';
   el.textContent = text;
-  const vh = visibleH(wrap.getBoundingClientRect());
+  const vh = visibleH(wrapRect());
   el.style.left = Math.max(40, Math.min(s.w - 40, s.x)) + 'px';
   el.style.top  = Math.max(30, Math.min(vh - 30, s.y)) + 'px';
   wrap.appendChild(el);
@@ -7012,7 +7179,7 @@ function openSheet(){
   S.hailed[key] = true; save();
   setTimeout(()=>bigCelebration(misses.length ? 1 : 2), already ? 60 : 220);
   if(!misses.length){
-    const r = wrap.getBoundingClientRect();
+    const r = wrapRect();
     burst(r.width*0.3, r.height*0.55, 70);
     setTimeout(()=>burst(r.width*0.7, r.height*0.5, 70), 180);
   }
