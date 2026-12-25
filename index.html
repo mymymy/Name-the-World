@@ -345,6 +345,7 @@ svg#map.dragging{cursor:grabbing}
   text-anchor:middle;dominant-baseline:middle;letter-spacing:.06em;opacity:.8;
 }
 #labels.hide{display:none}
+#labels circle.leaderdot{fill:#262420;opacity:.8}
 #labels line.leader{stroke:#262420;stroke-width:.8;opacity:.7;vector-effect:non-scaling-stroke}
 /* a name moving between the land and the sea beside it, or coming and going
    as the room for it changes, eases there rather than jumping */
@@ -1002,7 +1003,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v264</span>
+      <span id="build" class="caps">build 25 dec · v265</span>
     </div>
   </div>
 </div>
@@ -2850,7 +2851,7 @@ function drawLabels(){
   });
   /* and the names no longer wanted taken off */
   for(const [code, N] of labelNodes) if(!keep.has(code)){
-    N.t.remove(); if(N.ct){ N.ct.remove(); N.path.remove(); } if(N.ld) N.ld.remove();
+    N.t.remove(); if(N.ct){ N.ct.remove(); N.path.remove(); } if(N.ld) N.ld.remove(); if(N.ldDot) N.ldDot.remove();
     labelNodes.delete(code);
   }
   curveBudget = Infinity;
@@ -3916,10 +3917,18 @@ function declutter(){
         if(Math.hypot(B[0] - A[0], B[1] - A[1]) > LABEL_PX * 1.1){
           want = true;
           if(!L.N.ld){ L.N.ld = document.createElementNS(NS, 'line'); L.N.ld.setAttribute('class', 'leader'); layerLabels.insertBefore(L.N.ld, layerLabels.firstChild.nextSibling); }
-          /* from just short of the name to the coast */
+          /* from just short of the name to a little way inside the place, and
+             ended with a dot - a bare line meeting a coast where a border
+             does reads as running on along the border (DE's seemed to point
+             at Pennsylvania) */
           const dx = B[0] - A[0], dy = B[1] - A[1], d = Math.hypot(dx, dy) || 1, g = 3;
+          const ix = L.x * scale - B[0], iy = L.y * scale - B[1], il = Math.hypot(ix, iy) || 1, inset = Math.min(4, il * 0.5);
+          const E = [B[0] + ix / il * inset, B[1] + iy / il * inset];
           L.N.ld.setAttribute('x1', ((A[0] + dx / d * g) / scale).toFixed(2)); L.N.ld.setAttribute('y1', ((A[1] + dy / d * g) / scale).toFixed(2));
-          L.N.ld.setAttribute('x2', (B[0] / scale).toFixed(2)); L.N.ld.setAttribute('y2', (B[1] / scale).toFixed(2));
+          L.N.ld.setAttribute('x2', (E[0] / scale).toFixed(2)); L.N.ld.setAttribute('y2', (E[1] / scale).toFixed(2));
+          if(!L.N.ldDot){ L.N.ldDot = document.createElementNS(NS, 'circle'); L.N.ldDot.setAttribute('class', 'leaderdot'); layerLabels.insertBefore(L.N.ldDot, L.N.ld.nextSibling); }
+          L.N.ldDot.setAttribute('cx', (E[0] / scale).toFixed(2)); L.N.ldDot.setAttribute('cy', (E[1] / scale).toFixed(2));
+          L.N.ldDot.setAttribute('r', (1.6 / scale).toFixed(3)); L.N.ldDot.style.display = '';
           L.N.ld.style.display = '';
           leaders.push(leaderOf(L, x0, y0, x1, y1));
           /* and the line itself is in the way of names laid down after it -
@@ -3931,7 +3940,7 @@ function declutter(){
           }
         }
       }
-      if(!want && L.N.ld) L.N.ld.style.display = 'none';
+      if(!want && L.N.ld){ L.N.ld.style.display = 'none'; if(L.N.ldDot) L.N.ldDot.style.display = 'none'; }
     }
     /* A name left out still keeps its spot from smaller ones: with Italy's
        crowded out, Monaco's fitted the gap, which put the smallest name on
