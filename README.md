@@ -33,6 +33,11 @@ to about 0.008° and matched to the game's own countries by
 precached. Taps are still worked out from the game's own outlines, so it changes
 the look of the map close in and nothing about the play.
 
+`us-hi.json` does the same for the lower 48 on the states board: each state
+keeps its own borders and takes its coast from Natural Earth's 1:10m outline of
+the country, built by `tools/build-us-hi.mjs`. It is drawn in place of the
+board's own outlines once it has loaded; names and taps still use the board's.
+
 ## lab/
 
 Side experiments, not part of the game.

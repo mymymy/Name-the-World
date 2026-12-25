@@ -1001,7 +1001,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v255</span>
+      <span id="build" class="caps">build 25 dec · v256</span>
     </div>
   </div>
 </div>
@@ -1765,6 +1765,22 @@ const DOT_R = 4;
    Sahara) keeps its own. */
 const HI_AT = 4;
 let hiData = null, hiState = 0;
+/* the finer outlines for the states board - see tools/build-us-hi.mjs - drawn
+   in place of the board's own once they are here; the board's own still
+   decide the names and the taps */
+let usHi = null, usHiState = 0;
+function loadUsHi(){
+  if(usHiState) return;
+  usHiState = 1;
+  fetch('us-hi.json').then(r => r.ok ? r.json() : null).then(j => { usHi = j; usHiState = j ? 2 : 0; if(j) applyUsHi(); }).catch(() => { usHiState = 0; });
+}
+function applyUsHi(){
+  if(!usHi) return;
+  for(const e of US_ENTRY){
+    const d = usHi[e.code];
+    if(d) for(const n of (nodes[e.code] || [])) if(n.tagName === 'path') n.setAttribute('d', d);
+  }
+}
 function loadHi(){
   if(hiState) return;
   hiState = 1;
@@ -1783,7 +1799,7 @@ window.addEventListener('load', () => {
     while(todo.length && (dl ? dl.timeRemaining() > 4 : performance.now() < until)) labelPoint(todo.pop());
     if(todo.length) later(step); };
   later(step);
-  const go = () => loadHi();
+  const go = () => { loadHi(); loadUsHi(); };
   if('requestIdleCallback' in window) requestIdleCallback(go, {timeout: 3000}); else setTimeout(go, 1500);
 });
 function hiRings(e){
@@ -2776,6 +2792,12 @@ function drawLabels(){
     /* (not Antarctica: drawn as a band along the bottom of the map, its name
        reads best level, and its spine runs right round the globe) */
     let sp = e.isCap || (e.box && e.box[2] < -60) || (win && e.box && !onScreenBox(e.box, win)) ? null : labelCurve(e);
+    if(sp && !worldMap()){
+      const acc = [0];
+      for(let i = 1; i < sp.length; i++) acc.push(acc[i - 1] + Math.hypot(sp[i][0] - sp[i - 1][0], sp[i][1] - sp[i - 1][1]));
+      boardCurveNodes(L, N, e, text, defs, sp, acc);
+      sp = null;
+    }
     /* the spine kept to one side of the map's edge - a place cut by it
        (Russia, with the map turned to the Americas) would otherwise have it
        run from one edge to the other, and its name upside down across the
@@ -2885,6 +2907,17 @@ function labelPoint(e){
   }
   let px = best[1], py = best[2];
   if(n && inside(sx / n, sy / n) && room(sx / n, sy / n) >= best[0] * 0.6){ px = sx / n; py = sy / n; }
+  /* and how much room there is side to side through it - what a level name
+     is spread to fill, not the place's size overall: California is big, but
+     narrow where its name goes */
+  { const xs = [];
+    for(const r of rings) for(let i = 0, j = r.length - 1; i < r.length; j = i++){
+      const [xi, yi] = r[i], [xj, yj] = r[j];
+      if((yi > py) !== (yj > py)) xs.push(xi + (py - yi) * (xj - xi) / (yj - yi));
+    }
+    xs.sort((a, b) => a - b);
+    for(let i = 0; i + 1 < xs.length; i += 2) if(xs[i] <= px && px <= xs[i + 1]) e.labelRoom = (xs[i + 1] - xs[i]) / A;
+  }
   if(board) return (e.labelLL = [px / A, py]);
   const lat = latOfY(py);
   return (e.labelLL = [wrapLon(own + (px / A - 1000) / (PS * RAD * nl(lat * RAD))), lat]);
@@ -2948,14 +2981,15 @@ function labelSpan(e){
    LABEL_TILT of level - steeper, a name is read with the head on one side, so
    it stays level. Given as three points in longitude and latitude - the ends
    and the middle - so it can be set wherever the map has turned to. */
-const LABEL_TILT = 55;
+const LABEL_TILT = 60;
 /* how steep a name set between two coasts may run - steeper than a place's
    own axis may lean, since the coasts on either side say plainly which way
    the land goes (Mexico's runs at about seventy degrees on a phone) */
 const LABEL_STEEP = 78;
 let curveBudget = Infinity, curveMore = false, curveTimer = 0;
 function labelCurve(e){
-  if(!e.rings) return null;
+  const board = !e.rings && !!e.d;
+  if(!e.rings && !board) return null;
   if(e.curve !== undefined) return e.curve;
   /* the work of it is spread over frames, a few places at a time */
   if(performance.now() > curveBudget){ curveMore = true; return null; }
@@ -2964,7 +2998,8 @@ function labelCurve(e){
      its own meridian so one across the date line (Fiji) stays in one piece;
      where the map's edge shears it, drawLabels checks it still reads */
   const own = e.cll ? e.cll[0] : 0;
-  const rings = e.rings.map(r => lodOf(r, 0.4).map(p => [wx(wrapLon(p[0] - own), p[1]), wy(p[1])]));
+  /* (a state or county is flat on its board already) */
+  const rings = board ? boardRings(e) : e.rings.map(r => lodOf(r, 0.4).map(p => [wx(wrapLon(p[0] - own), p[1]), wy(p[1])]));
   const parts = rings.map(r => {
     let a = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
     for(let j = 0; j < r.length; j++){
@@ -3069,6 +3104,7 @@ function labelCurve(e){
   }
   /* with how far each point is from the coast, smoothed the same way, so the
      name can be set where the land is widest all along it */
+  if(board) return (e.curve = spine.map((p, i) => [p[0], p[1], clear[i]]));
   return (e.curve = spine.map((p, i) => {
     const lat = latOfY(p[1]);
     return [wrapLon(own + (p[0] - 1000) / (PS * RAD * nl(lat * RAD))), lat, clear[i]];
@@ -3129,6 +3165,27 @@ function fitCurve(L, w, h, f, scale){
   const a = pt(t0 - 1), b = pt(t0 + 1), m = pt(t0);
   const c = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
   if(G.between) for(const t of [-1, -0.5, 0, 0.5, 1]){ const q = pt(t0 + t); if(seaAt(q[0], q[1]) === 1) return false; }
+  /* a gentle curve only: one turning through more than two-fifths of a right
+     angle end to end reads as a name falling off its place */
+  { const t1 = Math.atan2(c[1] - a[1], c[0] - a[0]), t2 = Math.atan2(b[1] - c[1], b[0] - c[0]);
+    let dt = Math.abs(t2 - t1); if(dt > Math.PI) dt = 2 * Math.PI - dt;
+    if(dt > 36 * RAD) return false; }
+  /* and a curved name must stay well inside its place all along -
+     Massachusetts' middle line bends off into Cape Cod, and its name went
+     with it */
+  if(L.pts){
+    const need = (h * 0.55 / scale) ** 2;
+    const P = L.pts, jump = (L.size * 0.8) ** 2;
+    for(const t of [-1, -0.6, -0.2, 0.2, 0.6, 1]){
+      const q = pt(t0 + t);
+      for(let i = 2; i < P.length; i += 2){
+        const ax = P[i - 2], ay = P[i - 1], dx = P[i] - ax, dy = P[i + 1] - ay, LL = dx * dx + dy * dy;
+        if(LL > jump) continue;          // the step from one ring to the next
+        const u = LL ? Math.max(0, Math.min(1, ((q[0] - ax) * dx + (q[1] - ay) * dy) / LL)) : 0;
+        if((q[0] - ax - u * dx) ** 2 + (q[1] - ay - u * dy) ** 2 < need) return false;
+      }
+    }
+  }
   if(!(b[0] > a[0]) || Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) > (G.between ? LABEL_STEEP : LABEL_TILT + 5) * RAD) return false;
   const d = `M${a[0].toFixed(3)} ${a[1].toFixed(3)}Q${c[0].toFixed(3)} ${c[1].toFixed(3)} ${b[0].toFixed(3)} ${b[1].toFixed(3)}`;
   if(d !== L.d){ L.d = d; L.path.setAttribute('d', d); if(L.N) L.N.d = d; }
@@ -3143,10 +3200,16 @@ function fitCurve(L, w, h, f, scale){
    back - the way back unrolled round its centre, so a line near the map's
    edge stays in one piece, and refused if it would run over the edge */
 function geoToLL(G){
+  if(!worldMap()) return {line: G.line.map(p => [p[0], p[1]]), im: G.im, between: G.between, board: true};
   const ll = ([x, y]) => { const lat = latOfY(y); return [wrapLon(lam0 + (x - 1000) / (PS * RAD * nl(lat * RAD))), lat]; };
   return {line: G.line.map(ll), im: G.im, between: G.between};
 }
 function geoProject(g){
+  if(g.board){
+    const ml = [0];
+    for(let i = 1; i < g.line.length; i++) ml.push(ml[i - 1] + Math.hypot(g.line[i][0] - g.line[i - 1][0], g.line[i][1] - g.line[i - 1][1]));
+    return {line: g.line, ml, im: g.im, between: g.between};
+  }
   /* a line that runs over the map's edge - Antarctica's goes nearly all the
      way round - is cut there, keeping the piece its centre is on, rather than
      refused: refusing it had Antarctica's name flick between its curve and a
@@ -3451,12 +3514,14 @@ function declutter(){
        of room to spare (Russia, India), never switched on or off. */
     const gaps = Math.max(1, L.text.length - 1);
     /* (not an abbreviation - "I N" reads as two letters, not a state) */
-    const t = L.cap || L.text === L.abbr ? 0 : Math.max(0, L.size * scale * 0.6 / w0 - 1);
+    const room = Math.min(L.size * 0.6, L.e.labelRoom ? L.e.labelRoom * 0.7 : Infinity) * scale;
+    const t = L.cap || L.text === L.abbr ? 0 : Math.max(0, room / w0 - 1);
     L.spread = f * 0.45 * t / (1 + t);
     /* Along its curve only once the place is long enough on screen for the
        whole name to follow it - until then it is a speck, and the name sits
        level. */
-    const curved = !!L.sp && fitCurve(L, w0, h, f, scale);
+    /* (the curved copy carries the whole name - never for an abbreviation) */
+    const curved = !!L.sp && (!L.abbr || L.text === L.full) && fitCurve(L, w0, h, f, scale);
     let w = curved ? w0 : w0 + L.spread * gaps;
     if(!L.cap && !curved) L.el.style.letterSpacing = ((L.spread + f * 0.06) / scale).toFixed(4) + 'px';
     /* A name of more than one word goes on two lines when it is too wide for
@@ -3609,7 +3674,7 @@ function declutter(){
       const one = labelWidth(L.full) * f / LABEL_PX;
       const split = L.full.includes(' ') ? splitName(L.full) : null;
       const two = split ? Math.max(...split.map(x => labelWidth(x) * f / LABEL_PX)) : Infinity;
-      const fits = Math.min(one, two) <= L.size * scale2 * (L.e.lblMode === 'full' ? 1.25 : 1.05);
+      const fits = Math.min(one, two) <= Math.min(L.size, L.e.labelRoom ? L.e.labelRoom * 0.95 : Infinity) * scale2 * (L.e.lblMode === 'full' ? 1.15 : 1);
       /* and the abbreviation too for a name that fits its state but is
          crowded off by its neighbours' - Indiana between Illinois and Ohio */
       const modes = fits ? ['full', 'abbr'] : (sea && L.pts ? ['sea', 'abbr'] : ['abbr']);
@@ -3862,10 +3927,27 @@ function boardPaths(){
   if(S.mode === 'counties') return {ctx: CTY_CTX, list: CTY_ENTRY};
   return null;
 }
+/* a board place's outline as rings */
+function boardRings(e){
+  return e.bRings || (e.bRings = e.d.split('M').filter(Boolean).map(sub => { const n = pathPoints(sub), r = []; for(let i = 0; i + 1 < n.length; i += 2) r.push([n[i], n[i + 1]]); return r; }).filter(r => r.length >= 3));
+}
+/* the curved copy of a board place's name, as drawLabels makes for a country */
+function boardCurveNodes(L, N, e, text, defs, pts, acc){
+  if(!N.ct){
+    const id = 'lp-' + e.code.replace(/[^A-Za-z0-9_-]/g, '_');
+    N.path = document.createElementNS(NS, 'path'); N.path.id = id; defs.appendChild(N.path);
+    N.ct = document.createElementNS(NS, 'text');
+    const tp = document.createElementNS(NS, 'textPath');
+    tp.setAttribute('href', '#' + id); tp.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#' + id);
+    tp.setAttribute('startOffset', '50%'); tp.textContent = text;
+    N.ct.appendChild(tp); N.ct.style.display = 'none'; layerLabels.appendChild(N.ct);
+  }
+  L.cel = N.ct; L.path = N.path; L.sp = pts; L.acc = acc; L.d = N.d; L.N = N;
+}
 /* a board place's outline as rings, and the main ones of them */
 function boardMainRings(e){
   if(e.bMain) return e.bMain;
-  const rings = e.d.split('M').filter(Boolean).map(sub => { const n = pathPoints(sub), r = []; for(let i = 0; i + 1 < n.length; i += 2) r.push([n[i], n[i + 1]]); return r; }).filter(r => r.length >= 3);
+  const rings = boardRings(e);
   const area = r => { let a = 0; for(let j = 0, m = r.length - 1; j < r.length; m = j++) a += (r[m][0] - r[j][0]) * (r[m][1] + r[j][1]); return Math.abs(a); };
   const A = rings.map(area), most = Math.max(...A);
   return (e.bMain = rings.filter((r, i) => A[i] >= most / 7));

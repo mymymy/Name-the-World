@@ -6,7 +6,7 @@
    with the page, so the whole game works with no connection.
 
    Bump VERSION to retire the old cache and publish a new one. */
-const VERSION = 'ntw-v235';
+const VERSION = 'ntw-v236';
 const SHELL = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   './apple-touch-icon.png',
   /* the finer coasts and borders, for zooming in - about 470 KB sent */
   './geo-hi.json',
+  './us-hi.json',
   /* the page is set in this, so it is part of the shell - without it an offline
      player gets whatever the device has instead */
   './fonts/faculty-glyphic-latin.woff2',
