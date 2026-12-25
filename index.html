@@ -1002,7 +1002,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 25 dec · v258</span>
+      <span id="build" class="caps">build 25 dec · v259</span>
     </div>
   </div>
 </div>
@@ -2929,6 +2929,14 @@ function labelPoint(e){
     }
     xs.sort((a, b) => a - b);
     for(let i = 0; i + 1 < xs.length; i += 2) if(xs[i] <= px && px <= xs[i + 1]) e.labelRoom = (xs[i + 1] - xs[i]) / A;
+    /* and up and down */
+    const ys = [];
+    for(const r of rings) for(let i = 0, j = r.length - 1; i < r.length; j = i++){
+      const [xi, yi] = r[i], [xj, yj] = r[j];
+      if((xi > px) !== (xj > px)) ys.push(yi + (px - xi) * (yj - yi) / (xj - xi));
+    }
+    ys.sort((a, b) => a - b);
+    for(let i = 0; i + 1 < ys.length; i += 2) if(ys[i] <= py && py <= ys[i + 1]) e.labelRoomV = ys[i + 1] - ys[i];
   }
   if(board) return (e.labelLL = [px / A, py]);
   const lat = latOfY(py);
@@ -3754,6 +3762,31 @@ function declutter(){
           if(!insidePts(L.pts, L.x + ddx / scale, L.y + ddy / scale)) continue;
           r = {...r, clash: false, x0: c[0], y0: c[1], x1: c[2], y1: c[3], ox: L.x + ddx / scale, oy: L.y + ddy / scale};
           break;
+        }
+      }
+      /* An abbreviation is shown only inside its own state: where even two
+         letters will not fit - New England and the mid-Atlantic at the
+         opening view - the state goes unnamed until zooming in makes room,
+         rather than its letters being heaped on its neighbours'. */
+      if(L.e.lblMode === 'abbr' && !L.sea && !r.clash && L.e.labelRoom){
+        const f2 = Math.min(12, Math.max(8, 4.5 + 0.55 * Math.sqrt(L.size * scale)));
+        const aw = labelWidth(L.abbr) * f2 / LABEL_PX, ah = f2 * 0.75;
+        const wasIn = L.e.abbrFits, slack = wasIn ? 1.1 : 1;
+        const inside = aw <= L.e.labelRoom * scale * slack && (!L.e.labelRoomV || ah <= L.e.labelRoomV * scale * slack);
+        L.e.abbrFits = inside;
+        /* for a state on the coast, its letters out in the water with a
+           leader to it - short enough to stack down the Atlantic in order,
+           as full names are not until zoomed well in */
+        /* (not at the opening view: on a phone New England's coast is at the
+           edge of the screen, with no water east of it to stack them in) */
+        if(!inside && sea && L.pts && k >= fitZoom() * 1.35){
+          L.callout = true; L.e.seaLL = L.e.lblMode2 === 'abbrout' ? L.e.seaLL : null;
+          const r2 = place(L); L.callout = false;
+          if(L.sea){ r = r2; L.e.lblMode2 = 'abbrout'; }
+          else { r = {...r, clash: true}; L.e.lblMode2 = null; }
+        } else {
+          L.e.lblMode2 = null;
+          if(!inside) r = {...r, clash: true};
         }
       }
     } else r = place(L);
