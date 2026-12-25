@@ -34,12 +34,21 @@ function dp(r, tol){ const n = r.length; if(n < 5) return r; const keep = new Ui
     if(best>=0){ keep[best]=1; st.push([a,best],[best,b2]); } }
   return r.filter((p,i)=>keep[i]); }
 const TOL = 0.008, DIV = 1000;
+const FOLD = {KAZ: ['Baikonur']};
 const out = {}, report = [];
 for(const e of ents){
   if(e.code === 'ATA') { report.push(e.code+' skip'); continue; }
   let f = byName.get(e.name) || byA3.get(e.code), how = 'id';
   if(!f){ how = 'geo'; f = feats.find(ff => ringsOf(ff).some(r => inRing(r, e.cll[0], e.cll[1]))); }
   if(!f){ report.push(e.code+' '+e.name+' NOMATCH'); continue; }
+  /* Natural Earth cuts the land some places lease out of their own country:
+     Kazakhstan has a hole where Baikonur is, and drawn as a hole it looked
+     like a lake. Folded back in. */
+  if(FOLD[e.code]){
+    const pc = require('polygon-clipping');
+    const parts = FOLD[e.code].map(n => feats.find(ff => ff.properties.name === n)).filter(Boolean);
+    f = {properties: f.properties, geometry: {type: 'MultiPolygon', coordinates: pc.union(polysOf(f), ...parts.map(polysOf))}};
+  }
   let rings = ringsOf(f);
   /* Natural Earth's Morocco takes in Western Sahara, which is a place of its
      own here: cut at the 27°40' parallel, the border Western Sahara's own
