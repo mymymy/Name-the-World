@@ -360,7 +360,8 @@ svg#map.dragging{cursor:grabbing}
 path.c{fill:var(--land);stroke:var(--coast);stroke-width:.6;stroke-opacity:.55;vector-effect:non-scaling-stroke}
 path.c.play{cursor:pointer}
 path.c.out{fill:var(--land-out);stroke:#B4B8AF;pointer-events:none}
-path.c.out.terr{pointer-events:auto;cursor:pointer}
+/* a territory is drawn like any other coast - only its fill says it is not in play */
+path.c.out.terr{pointer-events:auto;cursor:pointer;stroke:var(--coast)}
 /* land drawn only to stand behind other land, so it carries no line of its own */
 .ctxfill{fill:var(--land-out);stroke:none;pointer-events:none}
 /* in the capitals game the countries are the backdrop you read the map from,
@@ -1020,7 +1021,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v281</span>
+      <span id="build" class="caps">build 26 dec · v282</span>
     </div>
   </div>
 </div>
