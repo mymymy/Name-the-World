@@ -1019,7 +1019,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v277</span>
+      <span id="build" class="caps">build 26 dec · v278</span>
     </div>
   </div>
 </div>
@@ -5402,13 +5402,44 @@ svg.addEventListener('click', ev=>{
     const t = entryForShape(near.e);
     if(t){ select(t.code); return; }
   }
+  /* A territory: put down whatever was being asked, and say what this is -
+     over the island that was tapped. Asked of the sea too, since most of them
+     are a few pixels across: a tap on the water beside one that no country
+     wanted is taken to mean it. */
+  const terr = S.mode === 'world' && (!el || (hit && terrOf(hit))) ? terrNear(ev.clientX, ev.clientY, hit && terrOf(hit) ? hit : null) : null;
+  if(terr){ closeAsk(true); S.sel = null; paintMap(); showTip(terr, 'terr', terr.name); return; }
   if(!el){ closeAsk(true); hideTip(); S.sel = null; paintMap(); return; }
-  /* a territory: put down whatever was being asked, and say what this is */
-  if(hit && terrOf(hit)){ closeAsk(true); S.sel = null; paintMap(); showTip(hit, 'terr', hit.name); return; }
   const shape = hit; if(!shape) return;
   const t = entryForShape(shape); if(!t) return;
   select(t.code);
 });
+/* The territory island nearest a tap, within a finger's reach of its edge -
+   or, given the territory that was hit, the island of it under the finger.
+   Handed back as the territory itself, anchored on that one island: Swains
+   Island is 350km north of the rest of American Samoa, and the tip pointed at
+   the top of all of it, nowhere near the island that was tapped. */
+function terrNear(cx, cy, only){
+  const r = wrapRect(), uu = k * unitPx();
+  let best = null, bd = Infinity;
+  for(const [e] of worldPaths){
+    if(only ? e !== only : !terrOf(e)) continue;
+    if(!e.rings) continue;
+    for(const ring of e.rings){
+      const b = ring.llBox || (ring.llBox = (() => { let lo = 180, hi = -180, dn = 90, up = -90;
+        for(const [x, y] of ring){ if(x < lo) lo = x; if(x > hi) hi = x; if(y < dn) dn = y; if(y > up) up = y; }
+        return [lo, hi, dn, up]; })());
+      if(b[1] - b[0] > 180) continue;
+      const q = project((b[0] + b[1]) / 2, (b[2] + b[3]) / 2), s = screenPoint(q[0], q[1]);
+      if(!s) continue;
+      const d = Math.max(0, Math.hypot(s.x + r.left - cx, s.y + r.top - cy) - ringExtent(ring) * uu / 2);
+      if(d < bd){ bd = d; best = [e, b]; }
+    }
+  }
+  if(!best || (!only && bd > REACH_PX)) return null;
+  const [e, b] = best, at = Object.create(e);
+  at.cll = [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2]; at.fr = [at.cll[0], b[1] - b[0], b[2], b[3]];
+  return at;
+}
 /* ============ showing the reach ============
 
    Add ?reach to the address and the map is tinted by which place each point on
