@@ -34,16 +34,19 @@ function dp(r, tol){ const n = r.length; if(n < 5) return r; const keep = new Ui
     if(best>=0){ keep[best]=1; st.push([a,best],[best,b2]); } }
   return r.filter((p,i)=>keep[i]); }
 const TOL = 0.008, DIV = 1000;
-const FOLD = {KAZ: ['Baikonur']};
+/* Places Natural Earth keeps apart that the game counts in with a country,
+   as its own coarser map does: the leased cosmodrome, the de facto parts of
+   Somalia and Cyprus, and the glacier India holds. Left out, each was a gap
+   in the map once zoomed in. */
+const FOLD = {KAZ: ['Baikonur'], SOM: ['Somaliland'], CYP: ['N. Cyprus', 'Cyprus U.N. Buffer Zone', 'Dhekelia', 'Akrotiri'], IND: ['Siachen Glacier']};
 const out = {}, report = [];
 for(const e of ents){
   if(e.code === 'ATA') { report.push(e.code+' skip'); continue; }
   let f = byName.get(e.name) || byA3.get(e.code), how = 'id';
   if(!f){ how = 'geo'; f = feats.find(ff => ringsOf(ff).some(r => inRing(r, e.cll[0], e.cll[1]))); }
   if(!f){ report.push(e.code+' '+e.name+' NOMATCH'); continue; }
-  /* Natural Earth cuts the land some places lease out of their own country:
-     Kazakhstan has a hole where Baikonur is, and drawn as a hole it looked
-     like a lake. Folded back in. */
+  /* Kazakhstan had a hole where Baikonur is, and drawn as a hole it looked
+     like a lake. Folded back in, with the rest above. */
   if(FOLD[e.code]){
     const pc = require('polygon-clipping');
     const parts = FOLD[e.code].map(n => feats.find(ff => ff.properties.name === n)).filter(Boolean);
