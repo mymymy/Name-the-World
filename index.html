@@ -1021,7 +1021,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v283</span>
+      <span id="build" class="caps">build 26 dec · v284</span>
     </div>
   </div>
 </div>
@@ -1886,6 +1886,9 @@ function drawWorld(){
   /* the same window in board units, for ringPath to leave out what is past it */
   let clip = null;
   if(win){ const ya = wy(win[2]), yb = wy(win[1]); clip = [1000 - win[0], 1000 + win[0], Math.min(ya, yb) - 24, Math.max(ya, yb) + 24]; }
+  /* The halo marks what is in play. Playing one continent, the rest of the
+     world keeps its outline and loses its halo; the whole world, nothing does. */
+  const inPlay = S.mode === 'world' && S.scope !== 'all' ? new Set(targets().map(t => t.code)) : null;
   for(let i=0;i<worldPaths.length;i++){
     const [e,p,h] = worldPaths[i];
     if(win && !onScreenBox(e.box, win)){
@@ -1919,6 +1922,8 @@ function drawWorld(){
       d = (hiRings(e) || e.rings).map(r=>ringPath(lodOf(r, lod), 0)).join('');
       hd = '';
     }
+    /* and a country outside the part of the world being played is out of play too */
+    if(inPlay && !inPlay.has(e.code)) hd = '';
     clipWin = null;
     if(!e.held) e.at = outerPoints(e, uu, win);
     p.setAttribute('d', d); if(hd) h.setAttribute('d', hd); else h.removeAttribute('d');
