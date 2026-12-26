@@ -1019,7 +1019,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v276</span>
+      <span id="build" class="caps">build 26 dec · v277</span>
     </div>
   </div>
 </div>
@@ -1860,6 +1860,15 @@ function hiRings(e){
   }
   return e.hiRings;
 }
+/* how big a ring is on the board, its longer side, in board units - kept */
+const HALO_MIN_PX = 4;
+function ringExtent(r){
+  if(r.ext !== undefined) return r.ext;
+  let lo = 180, hi = -180, dn = 90, up = -90;
+  for(const [x, y] of r){ if(x < lo) lo = x; if(x > hi) hi = x; if(y < dn) dn = y; if(y > up) up = y; }
+  const w = hi - lo > 180 ? 0 : (hi - lo) * PS * RAD * nl(((dn + up) / 2) * RAD);
+  return (r.ext = Math.max(w, wy(dn) - wy(up)));
+}
 function drawWorld(){
   /* the same floor in board units, which is what the geometry is measured in */
   const uu = k * unitPx();
@@ -1897,10 +1906,22 @@ function drawWorld(){
       continue;
     }
     clipWin = clip;
-    const d = e.held ? heldPath(e, minU) : (hiRings(e) || e.rings).map(r=>ringPath(lodOf(r, lod), 0)).join('');
+    let d, hd;
+    if(e.held) d = hd = heldPath(e, minU);
+    else if(e.play) d = hd = (hiRings(e) || e.rings).map(r=>ringPath(lodOf(r, lod), 0)).join('');
+    else {
+      /* Land that is not in play is drawn at the size it is, and its coastal
+         halo only round the islands big enough to see. The halo is a few
+         pixels wide whatever the island, so round an atoll it was a pale ring
+         with nothing in it - and drawn round every atoll of French Polynesia,
+         the Cooks and the Marianas, it filled the Pacific with them. */
+      const R = hiRings(e) || e.rings, parts = R.map(r=>ringPath(lodOf(r, lod), 0));
+      d = parts.join('');
+      hd = parts.filter((x, i) => ringExtent(R[i]) * uu >= HALO_MIN_PX).join('');
+    }
     clipWin = null;
     if(!e.held) e.at = outerPoints(e, uu, win);
-    p.setAttribute('d', d); h.setAttribute('d', d);
+    p.setAttribute('d', d); h.setAttribute('d', hd);
     if(e.code === selShape()) setSelRing(d);      // it moves with the map like the rest
   }
   for(let i=0;i<worldDots.length;i++){
