@@ -63,6 +63,16 @@ for(const e of ents){
     const coords = e.code === 'KEN' ? pc.union(polysOf(f), pc.intersection(polysOf(ssd), [[ILEMI]])) : pc.difference(polysOf(f), [[ILEMI]]);
     f = {properties: f.properties, geometry: {type: 'MultiPolygon', coordinates: coords}};
   }
+  /* Crimea: Natural Earth draws it as Russia's, as Russia holds it, but almost
+     every country recognises it as Ukraine's, and so does this map. It is an
+     island of Russia's outline, there being no land between them. */
+  if(e.code === 'UKR' || e.code === 'RUS'){
+    const pc = require('polygon-clipping'), rus = feats.find(ff => ff.properties.name === 'Russia');
+    const inCrimea = poly => poly[0].every(([x, y]) => x > 32.3 && x < 36.75 && y > 44.3 && y < 46.3);
+    const cri = polysOf(rus).filter(inCrimea);
+    const coords = e.code === 'UKR' ? pc.union(polysOf(f), ...cri.map(p => [p])) : polysOf(f).filter(p => !inCrimea(p));
+    f = {properties: f.properties, geometry: {type: 'MultiPolygon', coordinates: coords}};
+  }
   let rings = ringsOf(f);
   /* Natural Earth's Morocco takes in Western Sahara, which is a place of its
      own here: cut at the 27°40' parallel, the border Western Sahara's own
