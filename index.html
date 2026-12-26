@@ -1021,7 +1021,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v282</span>
+      <span id="build" class="caps">build 26 dec · v283</span>
     </div>
   </div>
 </div>
@@ -1862,8 +1862,8 @@ function hiRings(e){
   }
   return e.hiRings;
 }
-/* how big a ring is on the board, its longer side, in board units - kept */
-const HALO_MIN_PX = 2, HALO_FULL_PX = 7, HALO_STEPS = 8, HALO_W = 7;   // HALO_W: the halo's width in the stylesheet
+/* how big a ring is on the board, its longer side, in board units - kept;
+   a territory island's reach is measured from its edge with it */
 function ringExtent(r){
   if(r.ext !== undefined) return r.ext;
   let lo = 180, hi = -180, dn = 90, up = -90;
@@ -1895,7 +1895,6 @@ function drawWorld(){
          sitting somewhere it is not. */
       if(p.hasAttribute('d')){
         p.removeAttribute('d'); h.removeAttribute('d');
-        if(e.haloFade) for(const f of e.haloFade) f.removeAttribute('d');
         if(e.code === selShape()) setSelRing('');
       }
       /* And what it could be grabbed by, which is the same ghost by another
@@ -1913,36 +1912,16 @@ function drawWorld(){
     if(e.held) d = hd = heldPath(e, minU);
     else if(e.play) d = hd = (hiRings(e) || e.rings).map(r=>ringPath(lodOf(r, lod), 0)).join('');
     else {
-      /* Land that is not in play is drawn at the size it is, and its coastal
-         halo only round the islands big enough to see. The halo is a few
-         pixels wide whatever the island, so round an atoll it was a pale ring
-         with nothing in it - and drawn round every atoll of French Polynesia,
-         the Cooks and the Marianas, it filled the Pacific with them. */
-      /* Not all at once, either: between two and seven pixels across, an
-         island's halo widens with it, from a hairline to the full seven
-         pixels, so zooming in it grows rather than appearing from nothing.
-         In eight steps, each a path of its own at its own width, since one
-         path can only be drawn the one width. */
-      const R = hiRings(e) || e.rings, parts = R.map(r=>ringPath(lodOf(r, lod), 0));
-      d = parts.join('');
-      const N = HALO_STEPS, bins = new Array(N + 1).fill('');
-      parts.forEach((x, i) => {
-        const w = (ringExtent(R[i]) * uu - HALO_MIN_PX) / (HALO_FULL_PX - HALO_MIN_PX);
-        bins[Math.max(0, Math.min(N, Math.round(w * N)))] += x;
-      });
-      hd = bins[N];
-      if(!e.haloFade && bins.some((x, j) => x && j > 0 && j < N)){
-        e.haloFade = [];
-        for(let j = N - 1; j >= 1; j--){
-          const f = document.createElementNS(NS, 'path'); f.style.strokeWidth = (HALO_W * j / N).toFixed(2) + 'px';
-          h.after(f); e.haloFade[j - 1] = f;
-        }
-      }
-      if(e.haloFade) e.haloFade.forEach((f, j) => { const x = bins[j + 1]; if(x) f.setAttribute('d', x); else f.removeAttribute('d'); });
+      /* Land that is not in play has no coastal halo at all. Its dark outline
+         is enough to find it by, and the halo is left to say what is in play:
+         round a speck of an atoll it was only ever a pale ring, and across
+         French Polynesia, the Cooks and the Marianas it filled the Pacific. */
+      d = (hiRings(e) || e.rings).map(r=>ringPath(lodOf(r, lod), 0)).join('');
+      hd = '';
     }
     clipWin = null;
     if(!e.held) e.at = outerPoints(e, uu, win);
-    p.setAttribute('d', d); h.setAttribute('d', hd);
+    p.setAttribute('d', d); if(hd) h.setAttribute('d', hd); else h.removeAttribute('d');
     if(e.code === selShape()) setSelRing(d);      // it moves with the map like the rest
   }
   for(let i=0;i<worldDots.length;i++){
