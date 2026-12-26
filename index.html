@@ -1010,7 +1010,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v270</span>
+      <span id="build" class="caps">build 26 dec · v271</span>
     </div>
   </div>
 </div>
@@ -1601,11 +1601,17 @@ function unnamed(){ return targets().filter(e=>!S.ans[e.code]); }
    Flags is the same two hundred names as Countries, so a run at one greyed out
    everything you had got in the other; Capitals shares six with it, the ones
    where the city and the country are the same word. */
+/* And a place revealed has its name used up as much as one named: it is on
+   the map already, and offering it was offering an answer that cannot be
+   right (seen: Mauritania, given away, sitting first in the list for "maurit"
+   while the place asked about was somewhere else). Kept as name -> why, so the
+   list can say which. */
 function spentNames(){
-  const out = new Set();
+  const out = new Map();
   for(const e of basis()){
     const a = S.ans[e.code];
-    if(a && a.ok) out.add(a.given);
+    if(a && a.ok) out.set(a.given, 'used');
+    else if(a && a.told && !out.has(e.name)) out.set(e.name, 'revealed');
   }
   return out;
 }
@@ -6422,7 +6428,7 @@ function fillSuggestions(){
     b.dataset.s = s;
     const isCursor = !used && i++ === S.cursor;
     b.className = 'row' + (used ? ' used' : '') + (isCursor ? ' cursor' : '');
-    b.innerHTML = `<span>${esc(e.name)}</span>` + (used ? '<span class="mark caps">used</span>' : '');
+    b.innerHTML = `<span>${esc(e.name)}</span>` + (used ? `<span class="mark caps">${spent.get(e.name)}</span>` : '');
     if(!used) b.onclick = ()=> answer(e.name);
     frag.appendChild(b);
   });

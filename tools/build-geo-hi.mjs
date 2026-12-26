@@ -38,6 +38,12 @@ const TOL = 0.008, DIV = 1000;
    as its own coarser map does: the leased cosmodrome, the de facto parts of
    Somalia and Cyprus, and the glacier India holds. Left out, each was a gap
    in the map once zoomed in. */
+/* The Ilemi Triangle: Kenya has run it for decades, and the game's own coarser
+   map has it as Kenya's, but Natural Earth's fine outline gives it to South
+   Sudan - so it changed hands at the zoom where the fine coasts take over.
+   Cut along the coarse map's own line for its north-western edge: everything
+   of South Sudan beyond that line is the triangle. */
+const ILEMI = [[34.2, 4.436], [35.269, 5.489], [35.4, 5.618], [36.5, 5.618], [36.5, 4], [34.2, 4], [34.2, 4.436]];
 const FOLD = {KAZ: ['Baikonur'], SOM: ['Somaliland'], CYP: ['N. Cyprus', 'Cyprus U.N. Buffer Zone', 'Dhekelia', 'Akrotiri'], IND: ['Siachen Glacier']};
 const out = {}, report = [];
 for(const e of ents){
@@ -51,6 +57,11 @@ for(const e of ents){
     const pc = require('polygon-clipping');
     const parts = FOLD[e.code].map(n => feats.find(ff => ff.properties.name === n)).filter(Boolean);
     f = {properties: f.properties, geometry: {type: 'MultiPolygon', coordinates: pc.union(polysOf(f), ...parts.map(polysOf))}};
+  }
+  if(e.code === 'KEN' || f.properties.name === 'S. Sudan'){
+    const pc = require('polygon-clipping'), ssd = feats.find(ff => ff.properties.name === 'S. Sudan');
+    const coords = e.code === 'KEN' ? pc.union(polysOf(f), pc.intersection(polysOf(ssd), [[ILEMI]])) : pc.difference(polysOf(f), [[ILEMI]]);
+    f = {properties: f.properties, geometry: {type: 'MultiPolygon', coordinates: coords}};
   }
   let rings = ringsOf(f);
   /* Natural Earth's Morocco takes in Western Sahara, which is a place of its
