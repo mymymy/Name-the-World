@@ -450,6 +450,8 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagresult.told .st{color:#8A5A0A}
 /* the face comes in one weight; the bold here was the browser's own thickening */
 #flagresult .nm{font-size:26px;font-weight:400;color:var(--ink);margin-top:2px}
+#flagresult .nt{font-size:13px;line-height:1.35;color:var(--ink-2);margin-top:5px}
+#flagresult .nt:empty{display:none}
 /* the wrong guesses, struck through, side by side and wrapping onto another
    line only when they run out of room - over the box or the answer */
 #flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);
@@ -532,6 +534,11 @@ circle.dot.sel{stroke:var(--live);stroke-width:2.4}
 #tip.ok{--bg:var(--ok)}
 #tip.no{--bg:var(--no)}
 #tip.tell{--bg:#4B5A63}
+/* with a note under the name: wraps, and reads as a small card, not a pill */
+#tip.noted{white-space:normal;width:max-content;max-width:min(280px,78vw);border-radius:12px;
+  text-align:center;padding:8px 13px 9px}
+#tip small{display:block;margin-top:3px;font-size:12.5px;font-weight:400;line-height:1.35;
+  letter-spacing:0;opacity:.94}
 
 #ask{
   position:absolute;left:0;top:0;z-index:8;display:none;
@@ -947,7 +954,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
       </svg>
       <div id="flagwrap">
         <div id="flagcard"><div id="flagbox"><img id="flagimg" alt="Flag to name"></div>
-          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div></div>
+          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div><div class="nt"></div></div>
           <div id="flagwrong" aria-live="polite"></div></div>
       </div>
       <canvas id="confetti"></canvas>
@@ -1010,7 +1017,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v271</span>
+      <span id="build" class="caps">build 26 dec · v272</span>
     </div>
   </div>
 </div>
@@ -4473,6 +4480,7 @@ function flagStatus(){
     /* named: the green box says it, so no word; given away: say so */
     res.querySelector('.st').textContent = a.ok ? '' : 'Revealed';
     res.querySelector('.nm').textContent = t.name;
+    res.querySelector('.nt').textContent = noteFor(t);
   }
   wrongEl.hidden = !wrong.length;
   wrongEl.replaceChildren(...wrong.map(n => { const d = document.createElement('span'); d.textContent = n; return d; }));
@@ -6248,14 +6256,44 @@ function startTracking(t){
    the word and gets out of the way. It is wrong for a name you asked to be
    shown, where the name is the whole errand and a map with an outline on it and
    nothing written is no answer at all. So that one holds until you move on. */
+/* A line about places whose borders or standing are in dispute, shown with
+   the name once it has been given or revealed. The map has to draw each of
+   them one way; this says what that way leaves out. Countries only - in the
+   capitals game a code here would be a city's. */
+const NOTES = {
+  ESH: 'Disputed. Morocco holds most of it; the Sahrawi Republic, recognised by the African Union, holds the east.',
+  MAR: 'Also holds most of Western Sahara, which it claims. That is drawn here as a place of its own.',
+  XKX: 'Declared independence from Serbia in 2008. About half the world\'s countries recognise it; Serbia does not.',
+  TWN: 'Governs itself as the Republic of China. Beijing claims it, and only about a dozen countries recognise it.',
+  CHN: 'Claims Taiwan, and holds Aksai Chin, in the west, which India also claims.',
+  PSE: 'The West Bank and Gaza. Recognised by most of the world\'s countries, but not a full member of the UN.',
+  ISR: 'Its borders are disputed in places, among them the Golan Heights, taken from Syria in 1967, and East Jerusalem.',
+  CYP: 'The north has been run since 1974 by a Turkish Cypriot state that only Turkey recognises.',
+  SOM: 'Includes Somaliland, in the north, which has governed itself since 1991 with little recognition.',
+  IND: 'Kashmir is divided between India, Pakistan and China, and the lines between them are disputed.',
+  PAK: 'Kashmir is divided between India, Pakistan and China, and the lines between them are disputed.',
+  UKR: 'Crimea, annexed by Russia in 2014, is drawn here as Russia\'s, though almost every country recognises it as Ukraine\'s.',
+  RUS: 'Crimea, annexed from Ukraine in 2014, is drawn here as Russia\'s, though almost every country recognises it as Ukraine\'s.',
+  GEO: 'Abkhazia and South Ossetia broke away in the 1990s, and are backed and recognised by Russia.',
+  MDA: 'Transnistria, a strip east of the Dniester, has run itself since 1992, with Russian troops there.',
+  KEN: 'Includes the Ilemi Triangle, in the north-west, which Kenya runs and South Sudan also claims.',
+  EGY: 'Holds the Halaib Triangle, on the Red Sea, which Sudan also claims.',
+  GUY: 'Venezuela claims the Essequibo, the western two-thirds of the country.',
+  ATA: 'Seven countries claim parts of it. The Antarctic Treaty, signed in 1959, puts the claims on hold.',
+};
+const noteFor = t => !t ? '' : S.mode === 'world' ? NOTES[t.code] || '' : S.mode === 'flags' ? NOTES[t.iso] || '' : '';
 function showTip(t, kind, text, hold){
   startTracking(t);
   tip.className = ''; void tip.offsetWidth;
-  tip.textContent = text;
-  tip.className = 'on ' + kind;
+  /* a note only with the answer, not with a wrong guess - and it is a
+     sentence to read, so it stays up for longer */
+  const note = kind !== 'no' ? noteFor(t) : '';
+  if(note){ tip.innerHTML = esc(text) + '<small>' + esc(note) + '</small>'; if(!hold) hold = 6000; }
+  else tip.textContent = text;
+  tip.className = 'on ' + kind + (note ? ' noted' : '');
   placeFloaters();
   clearTimeout(tipTimer);
-  if(!hold) tipTimer = setTimeout(hideTip, 2000);
+  if(hold !== true) tipTimer = setTimeout(hideTip, hold || 2000);
 }
 function hideTip(){
   tip.className = '';
