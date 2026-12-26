@@ -37,14 +37,15 @@ const TOL = 0.008, DIV = 1000;
 /* Places Natural Earth keeps apart that the game counts in with a country,
    as its own coarser map does: the leased cosmodrome, the de facto parts of
    Somalia and Cyprus, and the glacier India holds. Left out, each was a gap
-   in the map once zoomed in. */
+   in the map once zoomed in. And Hong Kong, Macao and Åland, which drawn on
+   their own read as places apart from China and Finland. */
 /* The Ilemi Triangle: Kenya has run it for decades, and the game's own coarser
    map has it as Kenya's, but Natural Earth's fine outline gives it to South
    Sudan - so it changed hands at the zoom where the fine coasts take over.
    Cut along the coarse map's own line for its north-western edge: everything
    of South Sudan beyond that line is the triangle. */
 const ILEMI = [[34.2, 4.436], [35.269, 5.489], [35.4, 5.618], [36.5, 5.618], [36.5, 4], [34.2, 4], [34.2, 4.436]];
-const FOLD = {KAZ: ['Baikonur'], SOM: ['Somaliland'], CYP: ['N. Cyprus', 'Cyprus U.N. Buffer Zone', 'Dhekelia', 'Akrotiri'], IND: ['Siachen Glacier']};
+const FOLD = {KAZ: ['Baikonur'], SOM: ['Somaliland'], CYP: ['N. Cyprus', 'Cyprus U.N. Buffer Zone', 'Dhekelia', 'Akrotiri'], IND: ['Siachen Glacier'], CHN: ['Hong Kong', 'Macao'], FIN: ['Åland']};
 const out = {}, report = [];
 for(const e of ents){
   if(e.code === 'ATA') { report.push(e.code+' skip'); continue; }
