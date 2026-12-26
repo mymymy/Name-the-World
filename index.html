@@ -451,7 +451,7 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagresult.told .st{color:#8A5A0A}
 /* the face comes in one weight; the bold here was the browser's own thickening */
 #flagresult .nm{font-size:26px;font-weight:400;color:var(--ink);margin-top:2px}
-#flagresult .nt{font-size:13px;line-height:1.35;color:var(--ink-2);margin-top:5px}
+#flagresult .nt{font-size:13px;line-height:1.35;color:var(--ink-2);margin-top:5px;text-wrap:balance}
 #flagresult .nt:empty{display:none}
 /* the wrong guesses, struck through, side by side and wrapping onto another
    line only when they run out of room - over the box or the answer */
@@ -540,7 +540,8 @@ circle.dot.sel{stroke:var(--live);stroke-width:2.4}
 #tip.noted{white-space:normal;width:max-content;max-width:min(280px,78vw);border-radius:12px;
   text-align:center;padding:8px 13px 9px}
 #tip small{display:block;margin-top:3px;font-size:12.5px;font-weight:400;line-height:1.35;
-  letter-spacing:0;opacity:.94}
+  letter-spacing:0;opacity:.94;text-wrap:balance}
+#tip small + small{margin-top:1px}
 
 #ask{
   position:absolute;left:0;top:0;z-index:8;display:none;
@@ -1019,7 +1020,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v279</span>
+      <span id="build" class="caps">build 26 dec · v280</span>
     </div>
   </div>
 </div>
@@ -6368,7 +6369,7 @@ const TERR = {
   NFK: AU_T, HMD: AU_T, 'X-Indian Ocean Ter.': 'Territories of Australia',
   FRO: 'A self-governing part of the Kingdom of Denmark',
 };
-const terrOf = e => S.mode === 'world' && e && !e.play && TERR[e.code] ? TERR[e.code] + '. Not one to name in this game.' : '';
+const terrOf = e => S.mode === 'world' && e && !e.play && TERR[e.code] ? TERR[e.code] + '.\nNot one to name in this game.' : '';
 const noteFor = t => !t ? '' : S.mode === 'world' ? NOTES[t.code] || terrOf(t) : S.mode === 'flags' ? NOTES[t.iso] || '' : '';
 function showTip(t, kind, text, hold){
   startTracking(t);
@@ -6376,7 +6377,7 @@ function showTip(t, kind, text, hold){
   /* a note only with the answer, not with a wrong guess - and it is a
      sentence to read, so it stays up for longer */
   const note = kind !== 'no' ? noteFor(t) : '';
-  if(note){ tip.innerHTML = esc(text) + '<small>' + esc(note) + '</small>'; if(!hold) hold = 6000; }
+  if(note){ tip.innerHTML = esc(text) + note.split('\n').map(l => '<small>' + esc(l) + '</small>').join(''); if(!hold) hold = 6000; }
   else tip.textContent = text;
   tip.className = 'on ' + kind + (note ? ' noted' : '');
   placeFloaters();
