@@ -1,6 +1,6 @@
 # Tests
 
-Sixteen programs that open the page in a real browser, tap it, type at it, and
+Seventeen programs that open the page in a real browser, tap it, type at it, and
 check what it does. No framework: each one is a plain Node script that prints
 what it found and exits non-zero if it found something wrong.
 
@@ -45,6 +45,7 @@ forgotten is a test nobody dares delete and nobody trusts either.
 | `capreach` | a capital is a 7px dot and has a touch area | it had none. 0 of 398 near-miss taps found anything |
 | `capcountry` | and its country answers for it | hit anywhere on France to be asked about Paris |
 | `spread` | two dots on one spot are parted, and stay home | the Vatican and Rome are drawn a sixth of a pixel apart, which no amount of zoom separates |
+| `zoomkeys` | the + and - keys zoom, on the globe and a board; and the keyboard going away does not move a board | the keys did nothing for three months after the function they call was deleted with the code around it - every test set the zoom itself, so nothing pressed them. And on the states, naming Alaska threw the map back to the lower 48 as the keyboard went: a height-only resize refitted the board |
 
 ## Things that have gone wrong in the tests themselves
 

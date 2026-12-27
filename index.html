@@ -1028,7 +1028,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v293</span>
+      <span id="build" class="caps">build 27 dec · v294</span>
     </div>
   </div>
 </div>
@@ -4540,6 +4540,22 @@ function insidePts(pts, x, y){
   return c;
 }
 function pathPoints(d){
+  /* the fine outlines are written with steps from point to point (see
+     tools/path-compact.mjs): "M1234.5 567.8l1.2-.3.4.5z" */
+  if(/[lmz]/.test(d)){
+    const toks = d.match(/[MmLlZz]|-?\d*\.?\d+/g) || [], out = [];
+    let cmd = 'M', x = 0, y = 0, sx = 0, sy = 0, a = null;
+    for(const t of toks){
+      if(t === 'z' || t === 'Z'){ x = sx; y = sy; continue; }
+      if(/[A-Za-z]/.test(t)){ cmd = t; continue; }
+      if(a === null){ a = +t; continue; }
+      const b = +t;
+      if(cmd === 'M' || cmd === 'L'){ x = a; y = b; } else { x += a; y += b; }
+      if(cmd === 'M' || cmd === 'm'){ sx = x; sy = y; cmd = cmd === 'M' ? 'L' : 'l'; }
+      out.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10); a = null;
+    }
+    return out;
+  }
   const nums = d.match(/-?\d+(?:\.\d+)?/g) || [], out = [];
   for(let i = 0; i + 1 < nums.length; i += 2) out.push(+nums[i], +nums[i + 1]);
   return out;
@@ -5428,7 +5444,7 @@ function fitCurrent(){
   }
   if(isPlate()){
     /* the plate is the canvas now, so bring it right up to the edges */
-    layoutPlate();
+    layoutPlate(); plateW = wrapRect().width;
     frameOn({mb:PLATES[S.mode].focus()}, {fill:true, pad:PLATE_PAD});
   } else { k=1; tx=0; ty=0; ease(); applyView(); }
   placeFloaters();
@@ -6591,10 +6607,18 @@ if(window.visualViewport){
       frameOn(BY_CODE[S.sel], {forAsk:true, fly:true, ms:200});
   });
 }
+/* The plate is cut to the screen, so a new screen means a new plate, and the
+   map is fitted to it afresh - but only a screen of a new width. Its height
+   alone changes every time the keyboard comes or goes (Chrome on an iPhone
+   shrinks the page for it), and refitting then threw the map back to its
+   opening view the moment an answer was given: name Alaska, and the box
+   closing, the keyboard going, carried the map off to the lower 48 while the
+   confetti went off where Alaska had been. */
+let plateW = 0;
 window.addEventListener('resize', ()=>{
   unitCache = 0; if(!bits.length) sizeCanvas();
-  /* the plate is cut to the screen, so a new screen means a new plate */
-  if(isPlate()){ layoutPlate(); if(!ask.classList.contains('on')) fitCurrent(); }
+  const w = wrapRect().width;
+  if(isPlate() && w !== plateW){ plateW = w; layoutPlate(); if(!ask.classList.contains('on')) fitCurrent(); }
   settleView(); renderTally();
 });
 

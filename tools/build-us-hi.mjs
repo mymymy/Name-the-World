@@ -38,6 +38,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const topo = require('topojson-client');
 const pc = require('polygon-clipping');
+import { ringsToPath } from './path-compact.mjs';
 
 const RAD = Math.PI / 180, PS = 351.50449;
 const nl = p => { const a = p*p, b = a*a; return 0.8707 - 0.131979*a - 0.013791*b + 0.003971*b*b*a - 0.001529*b*b*b; };
@@ -151,6 +152,6 @@ for(const e of STATES){
 console.log('unions retried piece by piece', failed);
 const out = {};
 for(const [code, mp] of cur)
-  out[code] = mp.map(poly => poly.map(r => 'M' + r.slice(0, -1).map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join('L') + 'Z').join('')).join('');
+  out[code] = ringsToPath(mp.flat());
 fs.writeFileSync(new URL('../us-hi.json', import.meta.url), JSON.stringify(out));
 console.log('states', Object.keys(out).length, 'bytes', JSON.stringify(out).length);

@@ -33,6 +33,7 @@ const ALL = [
   ['capreach',   'a capital is a 7px dot and has a touch area'],
   ['capcountry', 'and its country answers for it'],
   ['spread',     'two dots on one spot are parted, and stay home'],
+  ['zoomkeys',   'the + and - keys zoom; the keyboard going moves nothing'],
 ];
 const QUICK = ['smoke','names','scripts','ambig','enclaves','ghosts','reach'];
 
