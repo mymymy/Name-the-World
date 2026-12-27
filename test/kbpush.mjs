@@ -62,8 +62,15 @@ for(const [mode, code] of cases){
   const r = n => Math.round(n);
   ok(`${mode}: header on the screen with the keyboard up (header ${r(g.barTop)}, seen from ${r(g.top)})`,
      g.barTop >= g.top - 1 && g.barBot <= g.bot);
-  ok(`${mode}: box just above the keyboard (box ends ${r(g.askBot)}, keyboard at ${r(g.bot)})`, g.askBot <= g.bot + 1 && g.askBot > g.bot - 60);
+  ok(`${mode}: box just above the keyboard (box ends ${r(g.askBot)}, keyboard at ${r(g.bot)})`, g.askBot <= g.bot - 20 && g.askBot > g.bot - 70);
   ok(`${mode}: zoom keys and Next put away while typing`, !g.zoom && !g.tools);
+  /* and with suggestions showing the box is taller, and must still clear the
+     strip Chrome lays over the foot of the page (v299) */
+  await p.keyboard.type(mode === 'states' ? 'New' : 'Un'); await p.waitForTimeout(400);
+  const t = await p.evaluate(()=>({b: ask.getBoundingClientRect().bottom, kb: visualViewport.offsetTop + visualViewport.height,
+    n: document.querySelectorAll('#sug button, #sug [role=option]').length}));
+  ok(`${mode}: with ${t.n} suggestions the box still clears the strip (ends ${Math.round(t.b)}, keyboard at ${Math.round(t.kb)})`, t.n > 0 && t.b <= t.kb - 20);
+  await p.evaluate(()=>{ find.value = ''; find.dispatchEvent(new Event('input')); });
   const mid = g.pl && (g.pl.top + g.pl.bottom) / 2;
   ok(`${mode}: the place between the header and the box (middle ${mid ? r(mid) : '-'}, between ${r(g.barBot)} and ${r(g.askTop)})`,
      mid && mid > g.barBot && mid < g.askTop);

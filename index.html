@@ -1040,7 +1040,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v299</span>
+      <span id="build" class="caps">build 27 dec · v300</span>
     </div>
   </div>
 </div>
@@ -6325,8 +6325,11 @@ function kbTop(){
      either way iOS floats its form bar on top, so reserve for it whenever we ask for input */
   /* Unless the page has been seen to shrink for the keyboard: then it is
      fitted to what can be seen, which ends at the top of Chrome's strip, and
-     the 64px held back left the box sitting well up the map (v297). */
-  if(IOS && ask.classList.contains('on')) limit -= keyboardUp() ? 12 : ACCESSORY;
+     the 64px held back left the box sitting well up the map (v297). Not to
+     the pixel, though: Chrome's address strip overlaps the last few pixels of
+     what it reports, and with 12 the suggestions under the box were cut off
+     by it (v299). The flags game found the same and keeps more. */
+  if(IOS && ask.classList.contains('on')) limit -= keyboardUp() ? 28 : ACCESSORY;
   return limit;
 }
 function hiddenBelow(r){
@@ -6572,7 +6575,11 @@ function placeFloaters(){
     /* the left edge, not the middle: there is no transform to take the half
        width back off again */
     ask.style.left = (mid - w/2) + 'px';
-    ask.style.top = Math.max(46, Math.min(r.height - h - 6,
+    /* and clear of the keyboard as well as the foot of the map, which with
+       the page fitted above the keyboard are not quite the same place: the
+       box grows when suggestions come, and they went under Chrome's strip */
+    const foot = Math.min(r.height, kbTop() - r.top);
+    ask.style.top = Math.max(46, Math.min(foot - h - 6,
                                           (bot ? bot.y : top.y) + 8)) + 'px';
     /* Where the point wants to be is simply where the place is. Where the base
        may stand is more constrained: fourteen wide, and it has to sit on the
