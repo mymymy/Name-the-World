@@ -1025,7 +1025,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v288</span>
+      <span id="build" class="caps">build 27 dec · v289</span>
     </div>
   </div>
 </div>
@@ -2002,6 +2002,31 @@ function plateCut(fr){
   if(hi < lo || la1 < la0) return fr;
   return [wrapLon((lo + hi) / 2), hi - lo, la0, la1];
 }
+/* Where a continent has islands far out from it, the game opens on the
+   mainland, as the states open on the lower 48, and fit steps out from there
+   to the whole plate. Cape Verde, Mauritius and the Seychelles stretched
+   Africa's plate a quarter wider than Africa; the Pacific stretched Oceania's
+   far past Australia. [middle longitude, span, south, north] */
+const CONT_MAIN = {
+  'Africa':        [16.9, 69, -35, 37.5],
+  'Oceania':       [145.5, 67, -47.5, -1],
+  'North America': [-110, 116, 7, 72],
+};
+/* fit's stops on a plate, nearest first: the mainland if there is one, then
+   the whole plate */
+function plateStops(){
+  if(!(worldMap() && worldPlateOn())) return null;
+  const whole = worldPlateFit(), main = CONT_MAIN[S.continent];
+  const stops = [];
+  if(main){
+    const [w, h] = frameSize(main);
+    const km = Math.max(zoomFloor(), Math.min(ZOOM_MAX, zoomForSize(w, h, 0.94)));
+    if(km > whole.k * 1.02) stops.push({k: km, go: fly => frameWorld(main, {fill:true, pad:0.94, fly, ms:340})});
+  }
+  stops.push({k: whole.k, go: fly => frameWorld(whole.fr, {fill:true, pad:PLATE_PAD, box:whole.box, fly, ms:340})});
+  return stops;
+}
+const plateStage = stops => stops.findIndex(s => Math.abs(k - s.k) < s.k * 0.005);
 /* what a fit aims at in a one-continent game: the plate, whole, at the turn
    that puts the continent in the middle */
 function worldPlateFit(){
@@ -5339,7 +5364,9 @@ function fitCurrent(){
   if(worldMap()){
     if(S.scope === 'continent'){
       const c = BY_CODE['CONT-'+S.continent];
-      if(c && c.fr){ frameWorld(c.fr, worldPlateOn() ? {fill:true, pad:PLATE_PAD, box:worldPlateFit().box} : {fill:true, pad:0.92}); placeFloaters(); return; }
+      const stops = plateStops();
+      if(stops){ stops[0].go(false); placeFloaters(); return; }
+      if(c && c.fr){ frameWorld(c.fr, {fill:true, pad:0.92}); placeFloaters(); return; }
     }
     if(S.scope === 'random'){
       const fr = frameUnion(targets());
@@ -6053,7 +6080,7 @@ function fitZoom(){
   const r = wrapRect();
   const boxes = fitBoxes();
   if(boxes) return zoomForBox(boxes[0]);
-  if(worldMap() && S.scope === 'continent' && worldPlateOn()) return worldPlateFit().k;
+  { const stops = plateStops(); if(stops) return stops[0].k; }
   if(worldMap() && S.scope !== 'all'){
     const fr = S.scope === 'continent' ? (BY_CODE['CONT-'+S.continent]||{}).fr
                                        : frameUnion(targets());
@@ -6084,8 +6111,9 @@ function syncZoomKeys(){
   zout.disabled = k <= floor*1.001;
   /* dead once there is no further stop to take: the last of a board's fits, or
      the only one. The globe has no box to fit and is judged against its zoom. */
-  const boxes = fitBoxes();
-  zfit.disabled = boxes && boxes.length
+  const boxes = fitBoxes(), stops = plateStops();
+  zfit.disabled = stops ? plateStage(stops) === stops.length - 1
+    : boxes && boxes.length
     ? fitStage() === boxes.length - 1
     : Math.abs(k - fit) < fit*0.005;
 }
@@ -6097,6 +6125,14 @@ $('#zfit').onclick = ()=>{
   closeAsk(); hideTip();
   const r = wrapRect();
   zoomAnchor = null;
+  /* a continent's plate steps out the same way: the mainland, then all of it */
+  const stops = plateStops();
+  if(stops){
+    const next = plateStage(stops) + 1;
+    if(next >= stops.length) return;
+    stops[next].go(true); placeFloaters();
+    return;
+  }
   const boxes = fitBoxes() || [];
   if(boxes.length > 1){
     /* Where a board has more than one thing worth fitting, each tap takes the
