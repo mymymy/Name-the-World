@@ -45,7 +45,7 @@ function dp(r, tol){ const n = r.length; if(n < 5) return r; const keep = new Ui
 const close = r => { if(r.length && (r[0][0] !== r[r.length-1][0] || r[0][1] !== r[r.length-1][1])) r.push(r[0]); return r; };
 /* a ring projected and simplified - finely near the states, more coarsely in
    the far north, where the board is only ever seen from a distance */
-const ring = r => { const far = r.every(([, lat]) => lat > 56); return close(dp(r.map(proj), far ? 2 : 0.4)); };
+const ring = r => { const far = r.every(([, lat]) => lat > 56); return close(dp(r.map(proj), far ? 2 : 0.5)); };
 /* and islands too small to see at the board's furthest zoom left out */
 const big = r => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for(const [x, y] of r){ x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return Math.max(x1 - x0, y1 - y0) >= 2; };
 const polysOf = g => g.type === 'Polygon' ? [g.coordinates] : g.coordinates;

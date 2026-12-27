@@ -62,7 +62,7 @@ const close = q => { if(q.length && (q[0][0] !== q[q.length-1][0] || q[0][1] !==
 const ext = r => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for(const [x, y] of r){ x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; };
 const polysOf = g => g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
 
-/* the fine land: the lower 48 at a fifth of a unit, Alaska - thousands of
+/* the fine land: the lower 48 at three tenths of a unit, Alaska - thousands of
    islands - at a little more, and its smallest islands left out */
 const fine = [];
 for(const poly of polysOf(usa.geometry)){
@@ -70,7 +70,7 @@ for(const poly of polysOf(usa.geometry)){
   const hawaii = ll.every(([lon, lat]) => lat < 30 && (lon < -150 || lon > 0));
   if(hawaii) continue;
   const alaska = ll.every(([lon, lat]) => lat > 50 || lon > 0);
-  const rs = poly.map(r => close(snap(dp(r.map(proj), alaska ? 0.35 : 0.2)))).filter(r => r.length >= 4);
+  const rs = poly.map(r => close(snap(dp(r.map(proj), alaska ? 0.5 : 0.3)))).filter(r => r.length >= 4);
   if(!rs.length) continue;
   if(alaska){ const e = ext(rs[0]); if(Math.max(e[2] - e[0], e[3] - e[1]) < 1.2) continue; }
   fine.push(rs);

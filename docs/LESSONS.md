@@ -14,14 +14,14 @@ older checkout (`ROOT=...`) and compare. Headless Chrome draws in software, so
 compare builds, not against 16ms. Measure with the fine outlines loaded - over
 http, not `file://`, where they are skipped.
 
-Numbers to expect, phone viewport, as of v294 - a change that moves these much
+Numbers to expect, phone viewport, as of v295 - a change that moves these much
 needs a reason:
 
 | | |
 |---|---|
 | globe, nothing named, drag / pinch | 6-12 ms script a frame |
 | globe, every country named | 20-40 ms (the label layout; the one known heavy case) |
-| states, 60 frames of drag+pinch | RasterTask about 450 ms at the opening zoom, about 330 ms zoomed in |
+| states, 60 frames of drag+pinch | RasterTask about 370 ms at the opening zoom, about 235 ms zoomed in (v295) |
 
 **Never read layout in per-frame code.** `getBoundingClientRect`, `getScreenCTM`,
 `innerWidth`, `innerHeight` and the visual viewport all make the browser lay
@@ -56,6 +56,23 @@ What fixed it, and what any new geometry needs from the start:
   show;
 - write the numbers small (`tools/path-compact.mjs`: relative steps, halving the
   file, v294).
+
+**Animate effects on their own layer, not inside the map.** A CSS animation on a
+shape in the map's SVG (the flash, the swell, the rings round an answer) has
+the map redrawn on every frame of it. On coarse outlines nobody noticed; on the
+states' fine ones the celebration ran in slow motion on a phone (v295). Effects
+go on `#fx`, a separate layer over the map that follows its transform.
+
+**Animate by time, not by frame.** The confetti moved a fixed step a frame, so a
+phone that fell behind played it in slow motion (v295). Anything animated in
+script takes the time since the last frame.
+
+**Headless Chrome is not an iPhone.** WebKit is not available here, and Chrome
+measured the celebration as no worse with the fine outlines while the phone
+plainly lagged. Treat a phone report as real even when the scripts disagree,
+and look for what WebKit is known to do worse: redrawing whole SVGs, and
+`vector-effect: non-scaling-stroke` on long paths, which it recomputes on every
+draw.
 
 ## Map data
 
