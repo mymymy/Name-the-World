@@ -1025,7 +1025,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v289</span>
+      <span id="build" class="caps">build 27 dec · v290</span>
     </div>
   </div>
 </div>
@@ -1828,8 +1828,18 @@ function loadUsHi(){
   usHiState = 1;
   fetch('us-hi.json').then(r => r.ok ? r.json() : null).then(j => { usHi = j; usHiState = j ? 2 : 0; if(j) applyUsHi(); }).catch(() => { usHiState = 0; });
 }
+/* the land round the states: the board's own until the fine one has loaded */
+let usCtx = US_CTX;
 function applyUsHi(){
   if(!usHi) return;
+  /* Canada, Mexico and the rest, at the coasts' own detail and with the Great
+     Lakes cut out of them - the board's own had the Canadian halves of the
+     lakes as land. Where the sea and the coast grid were worked out from the
+     old outline, they are worked out again. */
+  if(usHi._ctx){
+    usCtx = usHi._ctx; $('#usctx').setAttribute('d', usCtx);
+    if(boardSeaCache && boardSeaCache.mode === 'states'){ boardSeaCache = null; if(S.mode === 'states' && labelList.length) drawLabels(); }
+  }
   for(const e of US_ENTRY){
     const d = usHi[e.code];
     if(d) for(const n of (nodes[e.code] || [])) if(n.tagName === 'path') n.setAttribute('d', d);
@@ -4451,7 +4461,7 @@ function nearSea(bx, by){
    world's, so a name out at sea is held to the same rules. */
 let boardSeaCache = null;
 function boardPaths(){
-  if(S.mode === 'states') return {ctx: US_CTX, list: US_ENTRY};
+  if(S.mode === 'states') return {ctx: usCtx, list: US_ENTRY};
   if(S.mode === 'counties') return {ctx: CTY_CTX, list: CTY_ENTRY};
   return null;
 }
