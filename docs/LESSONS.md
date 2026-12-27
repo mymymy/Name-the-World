@@ -120,6 +120,13 @@ the same bug months later, header off the top (v296). When a phone quirk is
 fixed in one game, ask which other games meet the same quirk, and fix them
 together. `test/kbpush.mjs` fakes the visual viewport to check it.
 
+**Old guesses about the keyboard outlive the keyboard.** Before any page had
+been seen to shrink, room was held back for it from guesses: 64px for iOS's
+form bar, and a remembered inset "while the keyboard is on its way". Once the
+page is fitted to what can be seen, both are wrong, and each kept the box a
+hand's width up the map (v297). Ask `keyboardUp()` first; guess only when it
+cannot say.
+
 **iOS ignores `user-scalable=no`.** Stopping the page itself zooming needs
 `touch-action` on the root and `gesturestart` refused (v270).
 

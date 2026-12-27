@@ -10,7 +10,11 @@
 
    Headless Chrome has no keyboard, so the visual viewport is faked here, with
    the numbers seen on the phone: the page 74px shorter and scrolled by 74, the
-   visible part ending where the keyboard starts. */
+   visible part ending where the keyboard starts.
+
+   And then: the box was left sitting well up the map, with the zoom keys and
+   Next over what little map there was. While typing, those go, and the box
+   sits just over the keys with the place right above it (v297). */
 import { chromium, PAGE, PHONE } from './lib.mjs';
 const b = await chromium.launch();
 const errs = []; let pass = 0, fail = 0;
@@ -52,12 +56,14 @@ for(const [mode, code] of cases){
       const r = e.getBoundingClientRect(); if(!r.width) continue;
       pl = pl ? {top: Math.min(pl.top, r.top), bottom: Math.max(pl.bottom, r.bottom)} : {top: r.top, bottom: r.bottom};
     }
-    return {top, bot, barTop: bar.top, barBot: bar.bottom, askTop: a.top, askBot: a.bottom, pl};
+    const shown = sel => getComputedStyle(document.querySelector(sel)).display !== 'none';
+    return {zoom: shown('#zoom'), tools: shown('#tools'), top, bot, barTop: bar.top, barBot: bar.bottom, askTop: a.top, askBot: a.bottom, pl};
   }, code);
   const r = n => Math.round(n);
   ok(`${mode}: header on the screen with the keyboard up (header ${r(g.barTop)}, seen from ${r(g.top)})`,
      g.barTop >= g.top - 1 && g.barBot <= g.bot);
-  ok(`${mode}: box above the keyboard (box ends ${r(g.askBot)}, keyboard at ${r(g.bot)})`, g.askBot <= g.bot + 1);
+  ok(`${mode}: box just above the keyboard (box ends ${r(g.askBot)}, keyboard at ${r(g.bot)})`, g.askBot <= g.bot + 1 && g.askBot > g.bot - 60);
+  ok(`${mode}: zoom keys and Next put away while typing`, !g.zoom && !g.tools);
   const mid = g.pl && (g.pl.top + g.pl.bottom) / 2;
   ok(`${mode}: the place between the header and the box (middle ${mid ? r(mid) : '-'}, between ${r(g.barBot)} and ${r(g.askTop)})`,
      mid && mid > g.barBot && mid < g.askTop);
@@ -67,6 +73,7 @@ for(const [mode, code] of cases){
   await p.waitForTimeout(400);
   const back = await p.evaluate(()=>document.querySelector('header, #bar').getBoundingClientRect().top);
   ok(`${mode}: header back at the top once it has gone (${r(back)})`, Math.abs(back) < 1);
+  ok(`${mode}: and the zoom keys back`, await p.evaluate(()=>getComputedStyle(document.querySelector('#zoom')).display !== 'none'));
 }
 
 for(const e of errs) { fail++; console.log('  FAIL error: ' + e); }

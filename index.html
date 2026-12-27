@@ -455,6 +455,8 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagresult.told .st{color:#8A5A0A}
 /* the face comes in one weight; the bold here was the browser's own thickening */
 #flagresult .nm{font-size:26px;font-weight:400;color:var(--ink);margin-top:2px}
+#flagresult .nt{font-size:13px;line-height:1.35;color:var(--ink-2);margin-top:5px;text-wrap:balance}
+#flagresult .nt:empty{display:none}
 /* the wrong guesses, struck through, side by side and wrapping onto another
    line only when they run out of room - over the box or the answer */
 #flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);
@@ -657,6 +659,9 @@ circle.dot.sel{stroke:var(--live);stroke-width:2.4}
 #tools button.waiting{background:var(--ok);border-color:var(--ok);color:#fff}
 #tools button:disabled{opacity:.45;cursor:default}
 #zoom{position:absolute;right:10px;bottom:10px;z-index:5;display:flex;flex-direction:column;gap:5px}
+/* typing a name on a map, the room above the keyboard is for the place and the
+   box; the zoom keys and Next come back when it goes */
+body.kb #mapwrap:not(.flags) #zoom,body.kb #mapwrap:not(.flags) #tools{display:none}
 #zoom button{
   width:36px;height:36px;line-height:1;font-size:16px;position:relative;
   background:var(--panel);border:1px solid var(--ink);border-radius:999px;
@@ -972,7 +977,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
       <svg id="fx" viewBox="0 0 2000 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g id="fxscene"></g></svg>
       <div id="flagwrap">
         <div id="flagcard"><div id="flagbox"><img id="flagimg" alt="Flag to name"></div>
-          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div></div>
+          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div><div class="nt"></div></div>
           <div id="flagwrong" aria-live="polite"></div></div>
       </div>
       <canvas id="confetti"></canvas>
@@ -1035,7 +1040,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v297</span>
+      <span id="build" class="caps">build 27 dec · v298</span>
     </div>
   </div>
 </div>
@@ -4683,6 +4688,7 @@ function flagStatus(){
     /* named: the green box says it, so no word; given away: say so */
     res.querySelector('.st').textContent = a.ok ? '' : 'Revealed';
     res.querySelector('.nm').textContent = t.name;
+    res.querySelector('.nt').textContent = FLAG_NOTES[t.iso] || '';
   }
   wrongEl.hidden = !wrong.length;
   wrongEl.replaceChildren(...wrong.map(n => { const d = document.createElement('span'); d.textContent = n; return d; }));
@@ -5329,6 +5335,11 @@ function ease(){
    to know where it is. Fitting a whole board or a continent asks for its own
    share and passes one in. */
 const TARGET_FILL = 0.55;
+/* With the keyboard up the band left for the map is a third of the screen, and
+   0.55 of that made the place a postage stamp with the box well short of the
+   keys. The keyboard and the box already give the place its context. */
+const KB_FILL = 0.7;
+const targetFill = () => document.body.classList.contains('kb') ? KB_FILL : TARGET_FILL;
 const BOARD_PAD = 0.9;      // fitting the whole of a board is a different request
 
 /* The zoom at which something w by h board units across fills the screen, less
@@ -5344,11 +5355,24 @@ function zoomForSize(w, h, pad, opts){
 }
 /* the band of map still visible once the keyboard and the input box have taken
    their share of the screen */
+/* Where on the screen the middle of a place being asked about goes: the middle
+   of the band left over. With the keyboard up, though, the box sits under the
+   place, so centring left the box half the spare band short of the keys and a
+   strip of map below it going to waste. Then the place goes to the foot of the
+   band, its context above it, the box right under it. hPx is its height. */
+function askMidY(r, usable, hPx, opts){
+  const mid = r.top + usable/2;
+  if(!(opts && opts.forAsk) || !document.body.classList.contains('kb')) return mid;
+  return Math.max(mid, r.top + usable - 6 - hPx/2);
+}
 function usableBand(opts){
   const forAsk = !!(opts && opts.forAsk);
   const r = wrapRect();
   let hidden = hiddenBelow(r);
-  if(forAsk && hidden < 60 && lastInset > 60) hidden = lastInset;   // keyboard is on its way
+  /* keyboard is on its way - unless it is already here, and the page fitted
+     above it: then the little left hidden is right, and the guess put back the
+     64px the form bar was once given, holding the box well up the map */
+  if(forAsk && hidden < 60 && lastInset > 60 && !keyboardUp()) hidden = lastInset;
   const reserve = forAsk ? (ask.offsetHeight || 150) + 16 : 0;
   return Math.max(130, r.height - hidden - reserve);
 }
@@ -5379,13 +5403,13 @@ function frameWorld(fr, opts){
     if(fly){ lam0 = wrapLon(fr[0]); flyFrom(from, opts.ms); return; }
     turnTo(fr[0], true); ease(); applyView(); return;
   }
-  const FILL = (opts && opts.pad) || TARGET_FILL;
+  const FILL = (opts && opts.pad) || targetFill();
   k = opts && opts.k ? opts.k : Math.max(zoomFloor(), Math.min(ZOOM_MAX, zoomForSize(w, h, FILL, opts)));
 
   /* turning puts the frame's middle at board x 1000, and applyView keeps that
      in the centre of the screen, so only the vertical offset is left to set */
   const cy = box ? (box[1] + box[3]) / 2 : (wy(fr[2]) + wy(fr[3]))/2;
-  if(m && m.a && m.d) ty = ((r.top + usable/2) - m.f)/m.d - cy*k;
+  if(m && m.a && m.d) ty = (askMidY(r, usable, h*k*m.d, opts) - m.f)/m.d - cy*k;
   else ty = 500 - cy*k;
   clampView();
   /* the turn is part of the same movement, so it is handed over with the rest
@@ -5414,7 +5438,7 @@ function frameOn(t, opts){
     const cx = (b[0]+b[2])/2, cy = (b[1]+b[3])/2;
     if(m && m.a && m.d){
       const vx = ((r.left + r.width/2) - m.e) / m.a;
-      const vy = ((r.top  + usable/2)  - m.f) / m.d;
+      const vy = (askMidY(r, usable, h*k*m.d, opts) - m.f) / m.d;
       tx = vx - cx*k; ty = vy - cy*k;
     } else {
       tx = 1000 - cx*k; ty = 500 - cy*k;
@@ -5436,7 +5460,7 @@ function frameOn(t, opts){
 
   /* sized against real screen pixels, not viewBox units - on a tall phone the
      viewBox is a fraction of the element and the old sum zoomed far too little */
-  const FILL = (opts && opts.pad) || TARGET_FILL;
+  const FILL = (opts && opts.pad) || targetFill();
   k = Math.max(zoomFloor(), Math.min(ZOOM_MAX, zoomForSize(w, h, FILL, opts)));
   centreOn();
   clampView();
@@ -6298,7 +6322,10 @@ function kbTop(){
   if(TOUCH && document.activeElement === find && limit > full - 40) return full * 0.55;
   /* some browsers shrink the page for the keyboard, others only the visual viewport -
      either way iOS floats its form bar on top, so reserve for it whenever we ask for input */
-  if(IOS && ask.classList.contains('on')) limit -= ACCESSORY;
+  /* Unless the page has been seen to shrink for the keyboard: then it is
+     fitted to what can be seen, which ends at the top of Chrome's strip, and
+     the 64px held back left the box sitting well up the map (v297). */
+  if(IOS && ask.classList.contains('on')) limit -= keyboardUp() ? 12 : ACCESSORY;
   return limit;
 }
 function hiddenBelow(r){
@@ -6396,10 +6423,11 @@ let vvReports = false, tallest = 0, focusAt = 0, settleKb = 0, settleT = 0;
 let lastKb = 0;
 try{ lastKb = +(store && store.getItem('name-the-world/kb')) || 0; }catch(e){}
 if(!lastKb && TOUCH) lastKb = Math.round(innerHeight * 0.44);
+/* read through viewDims: it is now asked on every frame, from fitBody */
 function keyboardUp(){
-  const vv = window.visualViewport;
-  const vis = Math.min(innerHeight, vv ? vv.height : innerHeight);
-  return vvReports && Math.max(tallest, innerHeight) - vis > 100;
+  const V = viewDims();
+  const vis = Math.min(V.full, V.h || V.full);
+  return vvReports && Math.max(tallest, V.full) - vis > 100;
 }
 /* In the flags game the whole page is fitted to the visual viewport - the
    part of the screen that can actually be seen - and follows it wherever it
@@ -6420,12 +6448,25 @@ function fitBody(){
      runs on every frame of a drag in the map games too, and asking the visual
      viewport its size can make the browser lay the page out first */
   const b = document.body.style, fit = !!window.visualViewport, V = fit && viewDims();
+  noteKeyboard(V);
   const top = fit ? V.top + 'px' : '', height = fit ? V.h + 'px' : '', bottom = fit ? 'auto' : '';
   /* called on every frame of a drag, so the map's box is only read again
      when this has actually moved it */
   if(b.top === top && b.height === height && b.bottom === bottom) return;
   b.top = top; b.height = height; b.bottom = bottom;
   dropWrapRect();
+}
+/* Whether the keyboard is up, learnt in every game, not only flags - the
+   page's own size is the only sign of it there is. With it up, the map games
+   put away the zoom keys and Next: they sat over the little map left above the
+   keys, and the box had to clear them (v297). */
+function noteKeyboard(V){
+  if(V){
+    tallest = Math.max(tallest, V.full, V.h);
+    if(tallest - V.h > 100){ vvReports = true; lastKb = tallest - V.h; }
+  }
+  const up = keyboardUp(), cl = document.body.classList;
+  if(cl.contains('kb') !== up) cl.toggle('kb', up);
 }
 function flagKeyboard(r, vv){
   tallest = Math.max(tallest, innerHeight, vv ? vv.height : 0);
@@ -6583,6 +6624,212 @@ const NOTES = {
   EGY: 'Holds the Halaib Triangle, on the Red Sea, which Sudan also claims.',
   GUY: 'Venezuela claims the Essequibo, the western two-thirds of the country.',
   ATA: 'Seven countries claim parts of it. The Antarctic Treaty, signed in 1959, puts the claims on hold.',
+};
+/* A line under each flag once it is named or revealed: what it stands for, or
+   the one odd thing about it. The flags game draws no borders, so the notes on
+   disputed places are not for it - but the flag itself has a story, and this
+   is it. Written to the flag as drawn here: Afghanistan's is the Republic's,
+   Syria's the three-star flag adopted after 2024, Malawi's the rising sun. */
+const FLAG_NOTES = {
+  AFG: 'The flag of the Islamic Republic. Since 2021 the Taliban have flown a white flag bearing the shahada.',
+  ALB: 'The black double-headed eagle of Skanderbeg, who led the revolt against the Ottomans in the 1400s.',
+  DZA: 'The flag of the National Liberation Front, which fought the war of independence from France.',
+  AND: 'Its two heads of state are the President of France and the Bishop of Urgell, in Catalonia, and the flag mixes their colours.',
+  AGO: 'A half cog-wheel and a machete, for workers and peasants, after the hammer and sickle.',
+  ATG: 'A sun rising on a new era, black for the people\'s African roots, and the whole a V for victory.',
+  ARG: 'The Sun of May, with a face, for the revolution of May 1810 that began independence from Spain.',
+  ARM: 'Red for the struggle to survive, blue for a peaceful sky, and apricot orange for hard work.',
+  AUS: 'The Southern Cross, and the Commonwealth Star: a point for each of the six states and one for the territories.',
+  AUT: 'One of the oldest flags. Legend says a duke\'s white tunic was soaked in blood at a siege, all but under his belt.',
+  AZE: 'Blue for the Turkic peoples, red for progress, green for Islam, with a crescent and an eight-pointed star.',
+  BHS: 'Aquamarine for the sea, gold for the sand, and a black triangle for the strength of the people.',
+  BHR: 'Five white points, for the five pillars of Islam.',
+  BGD: 'A red sun rising over green Bengal, and the blood of 1971. It sits off-centre, to look centred in the wind.',
+  BRB: 'The trident of Neptune with its shaft broken off, for the break with Britain in 1966.',
+  BLR: 'A red-and-white folk embroidery pattern down the side. The white-red-white flag of the 1990s is now the opposition\'s.',
+  BEL: 'Black, yellow and red, from the arms of the Duchy of Brabant, set upright after the French tricolour.',
+  BLZ: 'One of very few flags with people on it: two woodcutters, for the mahogany trade the colony was built on.',
+  BEN: 'Green, yellow and red, the Pan-African colours, taken from Ethiopia\'s flag.',
+  BTN: 'Druk, the thunder dragon, holding jewels for the country\'s wealth. In its own language Bhutan is Druk Yul.',
+  BOL: 'Red, yellow and green, with the arms. A second flag, the chequered Wiphala of the Andean peoples, is official too.',
+  BIH: 'The triangle is roughly the country\'s shape; the stars, for Europe, run off the edge without end.',
+  BWA: 'Blue for water and rain, so precious that pula, rain, is the name of the money; black and white for harmony.',
+  BRA: 'The sky over Rio on the morning of 15 November 1889, when the republic was declared. Each star is a state.',
+  BRN: 'Yellow for the Sultan; the white and black stripes were for his two chief ministers.',
+  BGR: 'White, green and red, adopted at independence from the Ottomans in 1878. Said to be Russia\'s, with green for blue.',
+  BFA: 'Chosen in 1984, when Upper Volta became Burkina Faso, "the land of upright people".',
+  BDI: 'Three stars for its three peoples, the Hutu, Tutsi and Twa, and for its motto: Unity, Work, Progress.',
+  KHM: 'Angkor Wat, the temple at the heart of the old Khmer empire. It has been on the flag in some form since about 1850.',
+  CMR: 'One star, which replaced two in 1975, when the federation of the French and British parts became one state.',
+  CAN: 'The maple leaf, with eleven points, adopted in 1965 after a long national argument.',
+  CPV: 'Ten stars, for the ten main islands.',
+  CAF: 'The colours of France and of Pan-Africa together, joined by a red stripe for the blood they share.',
+  TCD: 'Almost exactly the flag of Romania. Chad\'s blue is a shade darker.',
+  CHL: 'La Estrella Solitaria, the lone star. White for the snow of the Andes, blue for the sky.',
+  CHN: 'The big star is the Communist Party; the four small ones are the people, each turned towards it.',
+  COL: 'Yellow takes up half the flag, for the country\'s riches; blue for its two seas, red for the blood of independence.',
+  COM: 'Four stars and four stripes, for four islands. One of them, Mayotte, chose to stay French.',
+  CRI: 'Red was added to the blue and white in 1848, inspired by the French revolution of that year.',
+  HRV: 'The red-and-white chequerboard, the šahovnica, under a crown made of five old regional arms.',
+  CUB: 'First flown in 1850. Three blue stripes for the old departments, the white for the purity of the cause.',
+  CYP: 'One of two flags with a map of the country on it; Kosovo\'s is the other. Olive branches for peace between Greeks and Turks.',
+  CZE: 'The flag of Czechoslovakia, kept by the Czechs after the split, though it was agreed neither side would.',
+  COD: 'Sky blue for peace, red for the blood of the country\'s martyrs, yellow for its wealth, and a star for its future.',
+  DNK: 'The Dannebrog, said to have fallen from the sky in 1219. Thought the oldest national flag still in use.',
+  DJI: 'Blue for the Issa, green for the Afar, white for peace, and a red star for unity.',
+  DMA: 'The Sisserou parrot, found only on Dominica. One of very few flags with purple in it.',
+  DOM: 'The only national flag with a Bible on it, open at John 8:32: "and the truth shall make you free".',
+  TLS: 'Yellow for the traces of colonialism, black for the darkness still to overcome, red for the struggle, and a star to light the way.',
+  ECU: 'Its arms, with a condor over Mount Chimborazo, tell it apart from Colombia\'s, which it otherwise matches.',
+  EGY: 'The Eagle of Saladin, on the red, white and black of the 1952 revolution.',
+  SLV: 'Blue and white, from the old United Provinces of Central America. The arms read "God, Union, Liberty".',
+  GNQ: 'A silk-cotton tree, and six stars: one for the mainland and one for each of five islands.',
+  ERI: 'The olive branch was on its flag of 1952, when Eritrea was joined with Ethiopia.',
+  EST: 'Blue for the sky, black for the soil and a hard past, white for hope. First a students\' society flag, in 1884.',
+  SWZ: 'A warrior\'s shield and two spears. The black and white shield is for black and white people living in peace.',
+  ETH: 'Green, yellow and red were Ethiopia\'s long before they were Pan-Africa\'s. Many new African states took them from here.',
+  FJI: 'Keeps the Union Jack. A plan to replace it was dropped in 2016, the year the rugby sevens team won Olympic gold under it.',
+  FIN: 'Blue for the lakes and the sky, white for the snow.',
+  FRA: 'The blue and red of Paris, either side of the white of the king: the colours of the revolution.',
+  GAB: 'Green for the forest, yellow for the equator, which crosses the country, and blue for the sea.',
+  GMB: 'The blue stripe is the River Gambia, flowing through the green land, which is what the country is.',
+  GEO: 'The five-cross flag, from the Middle Ages, brought back in 2004.',
+  DEU: 'Black, red and gold, from the uniforms of volunteers who fought Napoleon, and the liberal revolution of 1848.',
+  GHA: 'The black star of African freedom. Ghana led the way to independence in Africa in 1957.',
+  GRC: 'Nine stripes, said to be the nine syllables of "Eleftheria i thanatos": freedom or death.',
+  GRL: 'The sun, half sunk below the ice and the sea. The only Nordic flag without a cross.',
+  GRD: 'A nutmeg, for the Spice Isle, and seven stars for its seven parishes.',
+  GTM: 'The quetzal, the national bird, which is also the name of the money.',
+  GIN: 'Red, yellow and green, for Work, Justice and Solidarity: Mali\'s colours in the opposite order.',
+  GNB: 'A black star on red, for the party of Amílcar Cabral, who led the fight for independence.',
+  GUY: 'The Golden Arrowhead: gold for the country\'s minerals, pointing forward to the future.',
+  HTI: 'Said to have been made in 1803 by tearing the white out of the French tricolour.',
+  HND: 'Five stars for the five nations of the old Central American federation, in hope it comes back.',
+  HUN: 'Red for strength, white for faithfulness, green for hope.',
+  ISL: 'Blue for the mountains and the sea, white for the ice, red for the volcanoes.',
+  IND: 'The wheel is the Ashoka Chakra, with 24 spokes, from a lion pillar put up around 250 BC.',
+  IDN: 'The same as Monaco\'s, only longer. Red for courage, white for purity.',
+  IRN: '"God is great" is written 22 times along the edges of the white, for 22 Bahman, the day of the 1979 revolution.',
+  IRQ: '"God is great" in the middle. The writing, once in Saddam Hussein\'s own hand, was changed to Kufic script in 2008.',
+  IRL: 'Green for the Catholic tradition, orange for the Protestant, and white for peace between them.',
+  ISR: 'Blue stripes on white, like a Jewish prayer shawl, with the Star of David.',
+  ITA: 'Green, white and red, after the French tricolour, first flown in 1797 in the wake of Napoleon\'s army.',
+  CIV: 'Ireland\'s flag the other way round, orange by the pole.',
+  JAM: 'The only national flag with no red, white or blue in it.',
+  JPN: 'Hinomaru, the circle of the sun. Japan\'s name means "origin of the sun".',
+  JOR: 'The star has seven points, for the seven verses of the opening chapter of the Quran.',
+  KAZ: 'A steppe eagle under a golden sun, and a band of traditional pattern down the side.',
+  KEN: 'Black for the people, red for the blood shed for independence, green for the land; the Maasai shield and spears defend it all.',
+  KIR: 'A frigatebird flying over the sun as it rises from the Pacific.',
+  XKX: 'A map of the country, with six stars, said to stand for its six main peoples.',
+  KWT: 'From a line of Arab poetry: white our deeds, black our battles, green our land, red our swords.',
+  KGZ: 'A sun with forty rays, for the forty tribes of the Manas epic; in it, the crown of a yurt.',
+  LAO: 'A white full moon over the Mekong.',
+  LVA: 'An unusual carmine red. Legend says a wounded chief was wrapped in a white sheet, and his blood stained its edges.',
+  LBN: 'The cedar of Lebanon, the country\'s symbol since ancient times and named in the Bible.',
+  LSO: 'A Basotho hat, the mokorotlo, in black.',
+  LBR: 'Modelled on the US flag by freed American slaves. Eleven stripes, for those who signed its declaration of independence.',
+  LBY: 'The flag of the kingdom, from 1951 to 1969, brought back by the rebels who overthrew Gaddafi in 2011. His was plain green.',
+  LIE: 'The crown was added in 1937, after the 1936 Olympics showed its flag was the same as Haiti\'s.',
+  LTU: 'Yellow, green and red: the sun, the forests, and the blood shed for the country.',
+  LUX: 'Like the Netherlands\' flag, but with a lighter blue and a longer shape.',
+  MDG: 'White, red and green, the colours of the old Merina kingdom.',
+  MWI: 'A red sun rising, for the dawn of hope across Africa. A 2010 flag with a full white sun was dropped in 2012.',
+  MYS: 'Jalur Gemilang, "stripes of glory": fourteen, for the thirteen states and the federal government.',
+  MDV: 'Red for the blood of the nation\'s heroes; the green panel and the crescent for Islam.',
+  MLI: 'A black figure of a man stood in the middle until 1961, when it was taken off after objections to drawing people.',
+  MLT: 'The George Cross in the corner, given to the whole island by George VI for its courage in the Second World War.',
+  MHL: 'Orange and white rays widening from the corner, for its two chains of islands, and a star of 24 points.',
+  MRT: 'The red bands were added in 2017, for the blood of those who fought for independence from France.',
+  MUS: 'Red for the struggle for independence, blue for the Indian Ocean, yellow for its light, green for the land.',
+  MEX: 'An eagle on a cactus eating a snake: the sign the Aztecs were to look for to found their city, now Mexico City.',
+  FSM: 'Four stars, for its four states, on the blue of the Pacific.',
+  MDA: 'Almost the flag of Romania, with Moldova\'s arms, an aurochs\' head, held by an eagle.',
+  MCO: 'The same as Indonesia\'s, only taller. The red and white of the Grimaldis, who have ruled since 1297.',
+  MNG: 'The soyombo, a column of symbols: fire, sun and moon, and more below.',
+  MNE: 'A gold double-headed eagle on red, with a lion on its breast.',
+  MAR: 'A green star of interlaced lines, the Seal of Solomon, on red.',
+  MOZ: 'The only national flag with a modern rifle on it, an AK-47, crossed with a hoe over an open book.',
+  MMR: 'Yellow for solidarity, green for peace, red for courage. Adopted in 2010.',
+  NAM: 'A gold sun with twelve rays, for life and energy.',
+  NRU: 'A star just below the line, as Nauru is just south of the equator. Its twelve points are the island\'s twelve tribes.',
+  NPL: 'The only national flag that isn\'t a rectangle: two stacked pennants, with a moon and a sun.',
+  NLD: 'The top stripe was once orange, after William of Orange; it turned to red in the 1600s.',
+  NZL: 'The Southern Cross, in four red stars. The country voted to keep it in 2016.',
+  NIC: 'A rainbow in its triangle, with purple in it: one of very few flags to have any.',
+  NER: 'An orange disc for the sun. Orange for the Sahara, white for the savanna, green for the fertile south.',
+  NGA: 'Green, white, green: designed by a student, Taiwo Akinkunmi, for a competition in 1958.',
+  PRK: 'A red star on a white disc. Adopted in 1948, when the north and south became separate states.',
+  MKD: 'A sun with eight rays. It replaced a sun with sixteen in 1995, after Greece objected.',
+  NOR: 'The Nordic cross, in the red, white and blue of the French tricolour, for liberty.',
+  OMN: 'The national emblem: a khanjar dagger over two crossed swords.',
+  PAK: 'White for the country\'s minorities, green for its Muslim majority; a crescent for progress, a star for light.',
+  PLW: 'A full moon on the blue of the Pacific, for the time Palauans hold best for planting, harvesting and fishing.',
+  PSE: 'The flag of the Arab Revolt of 1916 against the Ottomans, taken up by the Palestinians.',
+  PAN: 'Quartered: red and blue for the two old parties, white for the peace between them.',
+  PNG: 'A bird of paradise and the Southern Cross, designed by a fifteen-year-old schoolgirl, Susan Karike, in 1971.',
+  PRY: 'Different on each side: the national arms on the front, the treasury seal on the back.',
+  PER: 'Red and white, said to come from the flamingos General San Martín saw as he landed.',
+  PHL: 'Flown upside down, red on top, when the country is at war.',
+  POL: 'White over red, from the white eagle on a red shield.',
+  PRT: 'The green and red of the 1910 republic, with an armillary sphere for the age of discovery.',
+  QAT: 'The only national flag more than twice as long as it is high. Nine points on the serrated edge.',
+  COG: 'Green, yellow and red, run on the slant. First flown in 1959, put away in the Marxist years and restored in 1991.',
+  ROU: 'Almost identical to Chad\'s. Chad raised it in 2004, and Romania kept its flag.',
+  RUS: 'White, blue and red, first flown on merchant ships in the time of Peter the Great.',
+  RWA: 'Adopted in 2001, leaving behind the red of the old flag and its association with the genocide of 1994.',
+  KNA: 'Two white stars, for hope and liberty, on a black band edged in gold.',
+  LCA: 'A triangle for the twin Pitons, the mountains rising from the blue sea.',
+  VCT: 'Three green diamonds in a V, for Vincent: the islands are the "Gems of the Antilles".',
+  WSM: 'The Southern Cross on blue, in a corner of red.',
+  SMR: 'Three towers on the three peaks of Monte Titano, for one of the oldest republics in the world.',
+  SAU: 'The shahada, so it is never flown at half mast. It is made double, to read the right way from both sides.',
+  SEN: 'Close to Mali\'s - the two formed a short-lived federation in 1959 - with a green star in the middle.',
+  SRB: 'Red, blue and white, with the arms: a white double-headed eagle.',
+  SYC: 'Five rays fanning out from the bottom corner, towards a dynamic future.',
+  SLE: 'Green for the land and the mountains, white for unity and justice, blue for the harbour at Freetown.',
+  SGP: 'A crescent for a young nation on the rise; five stars for democracy, peace, progress, justice and equality.',
+  SVK: 'A double cross on three hills - the arms added in 1992 to tell it from Russia\'s and Slovenia\'s.',
+  SVN: 'Mount Triglav, its highest peak, with two wavy lines for the rivers and the sea.',
+  SLB: 'Five stars, at first for its five districts. It now has nine provinces.',
+  SOM: 'One white star, its five points for the five lands where Somalis live.',
+  ZAF: 'Designed in a matter of weeks for the first free elections, in 1994, and meant to be temporary.',
+  KOR: 'Taegukgi: the yin and yang, with four trigrams from the I Ching for heaven, earth, water and fire.',
+  SSD: 'Close to Kenya\'s, with a blue triangle for the Nile and a gold star for the unity of its states.',
+  ESP: 'Red and yellow, chosen by Charles III in 1785 so that Spanish ships could be told apart at sea.',
+  LKA: 'A lion holding a sword; the leaves in its corners are from the bo tree, sacred to Buddhists.',
+  SDN: 'The Pan-Arab colours, red, white and black, with a green triangle.',
+  SUR: 'One yellow star, for the unity of all its peoples.',
+  SWE: 'The Nordic cross in blue and gold, colours from the arms of three crowns.',
+  CHE: 'Square, like the Vatican\'s, the only other. The Red Cross took the same flag with its colours reversed.',
+  SYR: 'The flag Syria won independence under, in 1946, flown by the revolution from 2011 and adopted after it.',
+  STP: 'Two black stars, for its two islands, São Tomé and Príncipe.',
+  TWN: 'A white sun with twelve rays, for the twelve months and the twelve two-hour watches of the day.',
+  TJK: 'A crown under seven stars. The name of the country is said to come from taj, the Persian for crown.',
+  TZA: 'The flags of Tanganyika and Zanzibar joined in 1964: the green of one and the blue of the other.',
+  THA: 'Red for the nation, white for religion, and blue, in the middle, for the king.',
+  TGO: 'Five stripes for its five regions; a white star for hope.',
+  TON: 'A red cross in a white corner. The constitution says the flag may never be changed.',
+  TTO: 'Black for the strength and unity of the people, edged in white for the sea, on red for the sun.',
+  TUN: 'A crescent and star in a white disc. Older than Turkey\'s flag as it now is.',
+  TUR: 'Legend says a crescent moon and a star were seen reflected in a pool of blood after a battle.',
+  TKM: 'Five carpet patterns down the side, one for each of the main tribes.',
+  TUV: 'Nine stars for its nine islands, set out as they lie on the map, with the Union Jack in the corner.',
+  UGA: 'A grey crowned crane, standing on one leg.',
+  UKR: 'A blue sky over yellow fields of wheat.',
+  ARE: 'The Pan-Arab colours; the red down the side is from the old flags of the emirates.',
+  GBR: 'The crosses of St George, St Andrew and St Patrick. Wales, though a nation of the four, is not on it.',
+  USA: 'Fifty stars for the states, thirteen stripes for the first colonies.',
+  URY: 'The Sun of May, and nine stripes for its nine original departments.',
+  UZB: 'Twelve stars, for the months of the year, and a crescent for a new republic.',
+  VUT: 'A curled boar\'s tusk around two crossed fern leaves, on a black and gold Y for the islands.',
+  VAT: 'Square, like Switzerland\'s, with the keys of St Peter under the papal crown.',
+  VEN: 'Eight stars. The eighth was added in 2006, for the province of Guayana, as Bolívar had decreed in 1817.',
+  VNM: 'A yellow star on red; its five points for workers, farmers, soldiers, intellectuals and young people.',
+  ESH: 'The flag of the Sahrawi Republic, in the Pan-Arab colours with a red crescent and star.',
+  YEM: 'Red, white and black, from 1990, when the north and the south became one country.',
+  ZMB: 'An African fish eagle flying over the colours, for rising above the country\'s problems.',
+  ZWE: 'The Zimbabwe Bird, carved in soapstone, found in the ruins of Great Zimbabwe.',
 };
 /* The land on the map that is not one of the two hundred: territories, with
    whose they are. Drawn in grey and not asked about, but there to be found -
