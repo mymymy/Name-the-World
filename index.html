@@ -1025,7 +1025,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v287</span>
+      <span id="build" class="caps">build 27 dec · v288</span>
     </div>
   </div>
 </div>
@@ -1969,7 +1969,7 @@ function drawWorld(){
    rest of the world past the edge. The rectangle is the continent's frame as
    it falls on the map at the present turn, worked out again as the map turns,
    so it travels with the continent. */
-const WPLATE_PAD = 0.06;
+const WPLATE_PAD = 0.03;
 function worldPlateOn(){ return S.mode === 'world' && S.scope === 'continent' && !!(BY_CODE['CONT-' + S.continent] || {}).fr; }
 /* at = the meridian to work it out for, the map's own unless a fit is asking */
 function worldPlateBox(at = lam0){
@@ -1982,20 +1982,14 @@ function worldPlateBox(at = lam0){
   let y0 = wy(fr[3]), y1 = wy(fr[2]);
   const w = x1 - x0, h = y1 - y0;
   x0 -= w * WPLATE_PAD; x1 += w * WPLATE_PAD; y0 -= h * WPLATE_PAD; y1 += h * WPLATE_PAD;
-  /* Taking the screen's shape, as the counties' plate does, so it fills the
-     screen rather than floating in a band of paper: Europe on an upright phone
-     stands taller, with the Arctic above it and Africa below. The counties can
-     only grow as far as their land goes; the globe has land and sea all the
-     way, so this one always can. Grown about the middle, so the continent
-     stays put - but kept on the globe, moved rather than run past a pole. */
-  const r = wrapRect(), a = r.width / Math.max(1, r.height), ab = (x1 - x0) / (y1 - y0);
-  if(a > ab){ const g = ((y1 - y0) * a - (x1 - x0)) / 2; x0 -= g; x1 += g; }
-  else { const g = ((x1 - x0) / a - (y1 - y0)) / 2; y0 -= g; y1 += g; }
+  /* Cut to the continent and a narrow margin, not to the screen's shape. Grown
+     to fill an upright phone, Asia's plate ran from pole to pole and took in
+     Russia, Australia and Antarctica, and Africa's took in Europe - a picture
+     of somewhere else round the edges of the one being played. A plate that is
+     not the screen's shape sits on the paper instead, as the states' does. */
   const top = wy(90), bot = wy(-90);
-  /* taller than the globe itself: pole to pole, and the plate a little wider than the screen's shape */
-  if(y1 - y0 > bot - top){ y0 = top; y1 = bot; }
-  else if(y0 < top){ y1 += top - y0; y0 = top; }
-  else if(y1 > bot){ y0 -= y1 - bot; y1 = bot; }
+  /* and the margin kept on the globe, not run past a pole */
+  y0 = Math.max(top, y0); y1 = Math.min(bot, y1);
   return [x0, y0, x1, y1];
 }
 /* a place's frame cut to the continent's: longitudes taken round the
