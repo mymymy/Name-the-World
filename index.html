@@ -1025,7 +1025,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v291</span>
+      <span id="build" class="caps">build 27 dec · v292</span>
     </div>
   </div>
 </div>
@@ -2026,14 +2026,18 @@ const CONT_MAIN = {
    the whole plate */
 function plateStops(){
   if(!(worldMap() && worldPlateOn())) return null;
-  const whole = worldPlateFit(), main = CONT_MAIN[S.continent];
+  const whole = worldPlateFit();
   const stops = [];
+  /* the first stop, which the game opens at, fills the screen's height - the
+     mainland where there is one; the last is the whole plate in view */
+  const main = CONT_MAIN[S.continent];
   if(main){
     const [w, h] = frameSize(main);
-    const km = Math.max(zoomFloor(), Math.min(ZOOM_MAX, coverZoom(w, h)));
-    if(km > whole.k * 1.02) stops.push({k: km, go: fly => frameWorld(main, {fill:true, k:km, fly, ms:340})});
-  }
-  stops.push({k: whole.k, go: fly => frameWorld(whole.fr, {fill:true, k:whole.k, box:whole.box, fly, ms:340})});
+    const km = Math.min(ZOOM_MAX, coverZoom(w, h));
+    stops.push({k: km, go: fly => frameWorld(main, {fill:true, k:km, fly, ms:340})});
+  } else stops.push({k: whole.cover, go: fly => frameWorld(whole.fr, {fill:true, k:whole.cover, box:whole.box, fly, ms:340})});
+  if(stops[0].k > whole.k * 1.02) stops.push({k: whole.k, go: fly => frameWorld(whole.fr, {fill:true, k:whole.k, box:whole.box, fly, ms:340})});
+  else stops.length = 0, stops.push({k: whole.k, go: fly => frameWorld(whole.fr, {fill:true, k:whole.k, box:whole.box, fly, ms:340})});
   return stops;
 }
 const plateStage = stops => stops.findIndex(s => Math.abs(k - s.k) < s.k * 0.005);
@@ -2041,7 +2045,8 @@ const plateStage = stops => stops.findIndex(s => Math.abs(k - s.k) < s.k * 0.005
    that puts the continent in the middle */
 function worldPlateFit(){
   const fr = BY_CODE['CONT-' + S.continent].fr, B = worldPlateBox(fr[0]);
-  return {fr, box: B, k: Math.max(1, Math.min(ZOOM_MAX, coverZoom(B[2] - B[0], B[3] - B[1])))};
+  return {fr, box: B, k: Math.max(1, Math.min(ZOOM_MAX, zoomForSize(B[2] - B[0], B[3] - B[1], PLATE_PAD))),
+          cover: Math.max(1, Math.min(ZOOM_MAX, coverZoom(B[2] - B[0], B[3] - B[1])))};
 }
 /* The zoom at which a frame fills the screen rather than fits in it: on an
    upright phone, the full height, with the sides to be panned to - Africa as
@@ -5108,8 +5113,8 @@ function toView(cx, cy){
    something pulling against you rather than a wall you hit. */
 const ZOOM_FILL = 0.8, ZOOM_GIVE = 0.72, ZOOM_MAX = 40;
 function zoomFloor(){
-  /* a continent on its plate goes no further out than filling the screen with it */
-  if(worldMap() && worldPlateOn()) return worldPlateFit().k;
+  /* a continent on its plate goes no further out than the plate, as a board does */
+  if(worldMap() && worldPlateOn()) return Math.max(1, worldPlateFit().k * ZOOM_FILL / PLATE_PAD);
   const box = BOARDS.includes(S.mode) && boardBox();
   if(!box) return 1;                       // the globe stops at its natural size
   const r = wrapRect(), u = unitPx();
