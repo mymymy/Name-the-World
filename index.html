@@ -1025,7 +1025,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 26 dec · v285</span>
+      <span id="build" class="caps">build 27 dec · v286</span>
     </div>
   </div>
 </div>
@@ -1992,10 +1992,21 @@ function worldPlateBox(at = lam0){
   if(a > ab){ const g = ((y1 - y0) * a - (x1 - x0)) / 2; x0 -= g; x1 += g; }
   else { const g = ((x1 - x0) / a - (y1 - y0)) / 2; y0 -= g; y1 += g; }
   const top = wy(90), bot = wy(-90);
-  if(y1 - y0 > bot - top){ const c = (y0 + y1) / 2, s2 = (bot - top) / (y1 - y0); y0 = top; y1 = bot; const hw = (x1 - x0) * s2 / 2, cx = (x0 + x1) / 2; x0 = cx - hw; x1 = cx + hw; }
+  /* taller than the globe itself: pole to pole, and the plate a little wider than the screen's shape */
+  if(y1 - y0 > bot - top){ y0 = top; y1 = bot; }
   else if(y0 < top){ y1 += top - y0; y0 = top; }
   else if(y1 > bot){ y0 -= y1 - bot; y1 = bot; }
   return [x0, y0, x1, y1];
+}
+/* a place's frame cut to the continent's: longitudes taken round the
+   continent's middle, so a frame across the 180th is still one band */
+function plateCut(fr){
+  const C = BY_CODE['CONT-' + S.continent].fr;
+  const c = C[0] + wrapLon(fr[0] - C[0]);
+  const lo = Math.max(c - fr[1] / 2, C[0] - C[1] / 2), hi = Math.min(c + fr[1] / 2, C[0] + C[1] / 2);
+  const la0 = Math.max(fr[2], C[2]), la1 = Math.min(fr[3], C[3]);
+  if(hi < lo || la1 < la0) return fr;
+  return [wrapLon((lo + hi) / 2), hi - lo, la0, la1];
 }
 /* what a fit aims at in a one-continent game: the plate, whole, at the turn
    that puts the continent in the middle */
@@ -3664,6 +3675,10 @@ function declutter(){
   const fzKey = S.mode + '|' + S.scope + '|' + S.continent + '|' + viewDims().w + 'x' + viewDims().full + '|' + unitPx();
   if(labelFZ.key !== fzKey) labelFZ = {key: fzKey, v: fitZoom()};
   const FZ = labelFZ.v;
+  /* on a continent's plate the frame is the edge of the map: a name set out
+     to sea is kept inside it, not cut in half by it (Japan's went off east) */
+  const PB = worldMap() && worldPlateOn() ? worldPlateBox().map(v => v * scale) : null;
+  const onPlate = (b0, c0, b1, c1) => !PB || (b0 >= PB[0] && b1 <= PB[2] && c0 >= PB[1] && c1 <= PB[3]);
   const grid = new Map();
   const key = (i, j) => i * 100003 + j;
   const clashes = (x0, y0, x1, y1) => {
@@ -3887,7 +3902,7 @@ function declutter(){
              is a line, and a name sitting near one of them flicked off and on
              at each step of a drag as the map slid it back and forth across. */
           const hx2 = (b1 - b0) * 0.12 + 2, hy2 = (c1 - c0) * 0.2 + 1;
-          if(wet(b0 + pad, c0, b1 - pad, c1, true) && (L.callout || hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h, true)) &&
+          if(onPlate(b0, c0, b1, c1) && wet(b0 + pad, c0, b1 - pad, c1, true) && (L.callout || hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h, true)) &&
              shoreIn((b0 + pad + hx2) / scale, (c0 + hy2) / scale, (b1 - pad - hx2) / scale, (c1 - hy2) / scale) === 0 &&
              !clashes(b0 + hx2, c0 + hy2, b1 - hx2, c1 - hy2) &&
              (L.callout ? leaderOK(L, b0, c0, b1, c1, h) : nearestIsOwn(L.e.code, (b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale, h * 3 / scale, 1.05)))
@@ -3905,7 +3920,7 @@ function declutter(){
         for(let t = r0; t <= r0 + far; t += h * 0.5){
           const cx = ax + dx * t + Math.sign(dx) * w / 2, cy = ay + dy * t + Math.sign(dy) * h / 2;
           const b0 = cx - w / 2 - pad, b1 = cx + w / 2 + pad, c0 = cy - h / 2, c1 = cy + h / 2;
-          if(!wet(b0 + pad, c0, b1 - pad, c1)) continue;
+          if(!onPlate(b0, c0, b1, c1) || !wet(b0 + pad, c0, b1 - pad, c1)) continue;
           if(shoreIn((b0 + pad) / scale, c0 / scale, (b1 - pad) / scale, c1 / scale) > 0) continue;
           if(!L.callout && !hugs(L.pts, b0 + pad, c0, b1 - pad, c1, h)) break;
           if(clashes(b0, c0, b1, c1)) continue;
@@ -5039,6 +5054,8 @@ function toView(cx, cy){
    something pulling against you rather than a wall you hit. */
 const ZOOM_FILL = 0.8, ZOOM_GIVE = 0.72, ZOOM_MAX = 40;
 function zoomFloor(){
+  /* a continent on its plate goes no further out than the plate, as a board does */
+  if(worldMap() && worldPlateOn()) return Math.max(1, worldPlateFit().k * ZOOM_FILL / PLATE_PAD);
   const box = BOARDS.includes(S.mode) && boardBox();
   if(!box) return 1;                       // the globe stops at its natural size
   const r = wrapRect(), u = unitPx();
@@ -5218,6 +5235,10 @@ function usableBand(opts){
    the longitude the place covers, and its latitude range. */
 function frameWorld(fr, opts){
   if(!fr) return;
+  /* On a continent's plate only the part of a place on the plate is framed:
+     Russia, in a game of Europe, is its European part - framing the whole of
+     it pulled the map right out and turned the plate off to one side. */
+  if(worldPlateOn() && !(opts && opts.box)) fr = plateCut(fr);
   const fly = !!(opts && opts.fly);
   const from = viewNow();
   const r = wrapRect();
@@ -5228,7 +5249,7 @@ function frameWorld(fr, opts){
 
   /* anything this big is best seen whole, turned so it sits in the middle -
      but still within whatever band is going spare, so the box has somewhere */
-  if(!(opts && opts.fill) && (w > 900 || h > 500)){
+  if(!(opts && opts.fill) && !worldPlateOn() && (w > 900 || h > 500)){
     k = 1;
     ty = (m && m.d) ? ((r.top + usable/2) - m.f)/m.d - 500 : 0;
     clampView();
@@ -5236,7 +5257,7 @@ function frameWorld(fr, opts){
     turnTo(fr[0], true); ease(); applyView(); return;
   }
   const FILL = (opts && opts.pad) || TARGET_FILL;
-  k = Math.max(1, Math.min(ZOOM_MAX, zoomForSize(w, h, FILL, opts)));
+  k = Math.max(zoomFloor(), Math.min(ZOOM_MAX, zoomForSize(w, h, FILL, opts)));
 
   /* turning puts the frame's middle at board x 1000, and applyView keeps that
      in the centre of the screen, so only the vertical offset is left to set */
@@ -6087,6 +6108,14 @@ function anchorFor(t){
   /* on the globe a place has no fixed position: work it out for the meridian
      the map is turned to now */
   if(t.cll){
+    /* on a continent's plate, a place reaching off it - Russia in a game of
+       Europe - is pointed at where it is on the plate, not at its middle in
+       Siberia, past the edge */
+    if(!t.isCap && t.fr && worldPlateOn()){
+      const f = plateCut(t.fr), C = BY_CODE['CONT-' + S.continent].fr;
+      const off = Math.abs(wrapLon(t.cll[0] - C[0])) > C[1] / 2 || t.cll[1] < C[2] || t.cll[1] > C[3];
+      if(f !== t.fr && off) return {x: project(f[0], (f[2] + f[3]) / 2)[0], top: wy(Math.min(84, f[3])), bottom: wy(Math.max(-84, f[2]))};
+    }
     const q = project(t.cll[0], t.cll[1]);
     if(t.isCap || !t.fr) return {x:q[0], top:q[1]-5, bottom:q[1]+5};
     return {x:q[0], top:wy(Math.min(84, t.fr[3])), bottom:wy(Math.max(-84, t.fr[2]))};
