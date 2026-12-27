@@ -71,9 +71,41 @@ for(const [dx, dy] of [[D, 0], [-D, 0], [0, D], [0, -D], [D, D], [-D, D], [D, -D
 const strip = pc.intersection(pc.union(...usa), pc.union(land, ...near));
 land = pc.difference(pc.union(land, strip), pc.union(...lakes));
 
-const d = land.map(poly => poly.map(r => 'M' + r.slice(0, -1).map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join('L') + 'Z').join('')).join('');
+/* In pieces by where they lie, each its own path: drawn as one path, the whole
+   of Canada was worked through for every part of the screen, however little
+   of it was there; in pieces, a piece off the screen costs nothing. The land
+   is cut into squares and filled without an edge, and the coast drawn over it
+   separately in the same squares, as lines - cut and stroked, the squares'
+   own edges would have been drawn across the land. */
+const CELL = 300, fills = [], lines = new Map();
+const num = ([x, y]) => x.toFixed(1) + ',' + y.toFixed(1);
+for(let cx = Math.floor(REACH[0] / CELL); cx <= Math.floor(REACH[2] / CELL); cx++)
+  for(let cy = Math.floor(REACH[1] / CELL); cy <= Math.floor(REACH[3] / CELL); cy++){
+    /* the squares overlap by a hair, or the join shows as a faint line where
+       the edges of two fills are smoothed against each other */
+    const o = 0.6, sq = [[[cx*CELL-o, cy*CELL-o], [(cx+1)*CELL+o, cy*CELL-o], [(cx+1)*CELL+o, (cy+1)*CELL+o], [cx*CELL-o, (cy+1)*CELL+o], [cx*CELL-o, cy*CELL-o]]];
+    const part = pc.intersection(land, sq);
+    if(part.length) fills.push(part.map(poly => poly.map(r => 'M' + r.slice(0, -1).map(num).join('L') + 'Z').join('')).join(''));
+  }
+for(const poly of land) for(const r of poly){
+  let key = null, run = '';
+  const flush = () => { if(run) lines.set(key, (lines.get(key) || '') + run); run = ''; };
+  for(let i = 1; i < r.length; i++){
+    const a = r[i-1], b = r[i], k2 = Math.floor((a[0] + b[0]) / 2 / CELL) + ',' + Math.floor((a[1] + b[1]) / 2 / CELL);
+    if(k2 !== key){ flush(); key = k2; run = 'M' + num(a); }
+    run += 'L' + num(b);
+  }
+  flush();
+}
+const d = {fill: fills, line: [...lines.values()]};
 const file = new URL('../us-hi.json', import.meta.url);
 const out = JSON.parse(fs.readFileSync(file));
 out._ctx = d;
+/* and a lighter copy for the board seen whole, where a unit is a tenth of a
+   pixel: simplified to two and a half units, without the islands smaller than
+   eight. The fine one is drawn only once the map is zoomed in. */
+const lo = land.map(poly => poly.map(r => close(dp(r, 2.5))).filter(r => r.length >= 4 && big(r) && (() => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for(const [x, y] of r){ x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return Math.max(x1 - x0, y1 - y0) >= 8; })())).filter(p => p.length);
+out._ctxLo = lo.map(poly => poly.map(r => 'M' + r.slice(0, -1).map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join('L') + 'Z').join('')).join('');
+console.log('light copy bytes', out._ctxLo.length);
 fs.writeFileSync(file, JSON.stringify(out));
-console.log('ctx polygons', land.length, 'bytes', d.length);
+console.log('ctx polygons', land.length, 'fill pieces', d.fill.length, 'line pieces', d.line.length, 'bytes', JSON.stringify(d).length);

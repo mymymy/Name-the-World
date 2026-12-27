@@ -385,6 +385,9 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
   pointer-events:none}
 .ctx{fill:var(--land-out);stroke:var(--coast);stroke-width:.5;stroke-opacity:.45;
   vector-effect:non-scaling-stroke;pointer-events:none}
+.ctxfill{fill:var(--land-out);stroke:none;pointer-events:none}
+.ctxline{fill:none;stroke:var(--coast);stroke-width:.5;stroke-opacity:.45;
+  vector-effect:non-scaling-stroke;pointer-events:none}
 /* the flags game has no map at all - the flag itself is the question */
 #flagwrap{
   /* the other thing the wrapper used to refuse touch on behalf of - there is no
@@ -1025,7 +1028,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v292</span>
+      <span id="build" class="caps">build 27 dec · v293</span>
     </div>
   </div>
 </div>
@@ -1829,7 +1832,7 @@ function loadUsHi(){
   fetch('us-hi.json').then(r => r.ok ? r.json() : null).then(j => { usHi = j; usHiState = j ? 2 : 0; if(j) applyUsHi(); }).catch(() => { usHiState = 0; });
 }
 /* the land round the states: the board's own until the fine one has loaded */
-let usCtx = US_CTX;
+let usCtx = US_CTX, usCtxLine = null;
 function applyUsHi(){
   if(!usHi) return;
   /* Canada, Mexico and the rest, at the coasts' own detail and with the Great
@@ -1837,13 +1840,37 @@ function applyUsHi(){
      lakes as land. Where the sea and the coast grid were worked out from the
      old outline, they are worked out again. */
   if(usHi._ctx){
-    usCtx = usHi._ctx; $('#usctx').setAttribute('d', usCtx);
+    /* the fine land comes in squares: filled without an edge, and the coast
+       drawn over them as lines, square by square (see build-us-ctx.mjs) */
+    const C = usHi._ctx, g = document.createElementNS(NS, 'g');
+    g.id = 'usctxfine'; g.setAttribute('clip-path', 'url(#plateclip)'); g.setAttribute('display', 'none');
+    for(const [list, cls] of [[C.fill, 'ctxfill'], [C.line, 'ctxline']]) for(const d of list){
+      const p = document.createElementNS(NS, 'path'); p.setAttribute('class', cls); p.setAttribute('d', d); g.appendChild(p);
+    }
+    $('#usctx').after(g);
+    usCtx = C.fill.join(''); usCtxLine = C.line.join('');
     if(boardSeaCache && boardSeaCache.mode === 'states'){ boardSeaCache = null; if(S.mode === 'states' && labelList.length) drawLabels(); }
   }
+  usDetailOn = null; usDetail();
+}
+/* The fine outlines cost three times the drawing of the board's own, and seen
+   whole, where a unit is a tenth of a pixel, they show nothing the coarse ones
+   do not. So the board is drawn from its own states and a light copy of the
+   land round them until it is zoomed in to twice the opening view, and from
+   the fine ones past that. */
+let usDetailOn = null;
+function usDetail(){
+  if(!usHi || S.mode !== 'states') return;
+  const want = k >= fitZoom() * 1.8;
+  if(want === usDetailOn) return;
+  usDetailOn = want;
   for(const e of US_ENTRY){
-    const d = usHi[e.code];
-    if(d) for(const n of (nodes[e.code] || [])) if(n.tagName === 'path') n.setAttribute('d', d);
+    const d = want && usHi[e.code] ? usHi[e.code] : e.d;
+    for(const n of (nodes[e.code] || [])) if(n.tagName === 'path') n.setAttribute('d', d);
   }
+  const fine = $('#usctxfine');
+  if(want && fine){ $('#usctx').removeAttribute('d'); fine.removeAttribute('display'); }
+  else { if(fine) fine.setAttribute('display', 'none'); $('#usctx').setAttribute('d', usHi._ctxLo || US_CTX); }
 }
 function loadHi(){
   if(hiState || location.protocol === 'file:') return;
@@ -4474,7 +4501,7 @@ function nearSea(bx, by){
    world's, so a name out at sea is held to the same rules. */
 let boardSeaCache = null;
 function boardPaths(){
-  if(S.mode === 'states') return {ctx: usCtx, list: US_ENTRY};
+  if(S.mode === 'states') return {ctx: usCtx, ctxLine: usCtxLine, list: US_ENTRY};
   if(S.mode === 'counties') return {ctx: CTY_CTX, list: CTY_ENTRY};
   return null;
 }
@@ -4538,7 +4565,7 @@ function boardSea(){
      nobody's */
   const grid = new Map(), put = (x, y, tag) => { const kk = Math.floor(x / SHORE_CELL) * 100003 + Math.floor(y / SHORE_CELL); let bk = grid.get(kk); if(!bk) grid.set(kk, bk = []); bk.push(x, y, tag); };
   for(const e of B.list){ const pts = e.bpts || (e.bpts = pathPoints(e.d)); for(let i = 0; i < pts.length; i += 2) put(pts[i], pts[i + 1], e.code); }
-  const cp = pathPoints(B.ctx); for(let i = 0; i < cp.length; i += 2) put(cp[i], cp[i + 1], '~ctx');
+  const cp = pathPoints(B.ctxLine || B.ctx); for(let i = 0; i < cp.length; i += 2) put(cp[i], cp[i + 1], '~ctx');
   return (boardSeaCache = {board: true, mode: S.mode, x0, y0, f, w: W, h: H, d: dd, grid});
 }
 let unitCache = 0;
@@ -4990,6 +5017,7 @@ function applyView(turning){
   syncZoomKeys();
   paintReach();
   if(!turning && layerLabels.classList.contains('hide') === (k >= labelAt())) drawLabels();
+  usDetail();
 }
 /* The globe turns rather than slides, so there is no sideways limit - but
    there is still a top and a bottom, and no reason to show empty sea past
