@@ -152,6 +152,14 @@ WebKit, so anything WebKit-specific needs checking on a phone.
 
 ## Process
 
+**Facts written from memory get checked against a source before they ship.**
+The 199 flag lines were written from memory; checked against each flag's
+Wikipedia article, 46 were wrong or unsupported - wrong dates (Cambodia's
+Angkor Wat since 1875, not 1850), wrong meanings (Trinidad's black is the
+earth, Togo's star is peace), stories the article does not tell (Turkey's
+pool of blood, Kuwait's poem). The articles are fetched one at a time,
+seconds apart: faster, and Wikipedia refuses with 429 for a while.
+
 **A function can vanish with the code around it.** The zoom keys called a function
 deleted in September and did nothing for three months; no test pressed them.
 When deleting code, search for every caller of what goes. A bug found on a phone
