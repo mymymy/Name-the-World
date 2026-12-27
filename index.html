@@ -1025,7 +1025,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v286</span>
+      <span id="build" class="caps">build 27 dec · v287</span>
     </div>
   </div>
 </div>
@@ -4976,6 +4976,23 @@ function clampWorldY(){
   const slack = 0.1 * (viewBottom() - r.top) / m.d;
   ty = Math.min(hi + slack, Math.max(lo - slack, ty));
 }
+/* A continent's plate is held over the screen as a board is: moved about, but
+   not off, and centred where it is smaller than the screen - so all the way
+   out it does not move at all. Up and down is the board's own rule; across,
+   moving the map is turning it, so it is the turn that is held, to as far
+   either way as keeps the plate's edges past the screen's. */
+function clampWorldPlate(){
+  const r = wrapRect(), m = svgCTM();
+  if(!m || !m.a || !m.d) return;
+  const fr = BY_CODE['CONT-' + S.continent].fr, B = worldPlateBox(fr[0]);
+  const hiY = (r.top - m.f)/m.d - B[1]*k, loY = (viewBottom() - m.f)/m.d - B[3]*k;
+  ty = loY > hiY ? (loY+hiY)/2 : Math.min(hiY, Math.max(loY, ty));
+  /* half the plate and half the screen, across, in board units */
+  const half = (B[2] - B[0]) / 2, screen = r.width / 2 / (m.a * k);
+  const near = fr[2] > 0 ? fr[2] : fr[3] < 0 ? fr[3] : 0, perDeg = PS * RAD * nl(near * RAD);
+  const room = Math.max(0, half - screen) / perDeg;
+  lam0 = wrapLon(fr[0] + Math.max(-room, Math.min(room, wrapLon(lam0 - fr[0]))));
+}
 /* what a board covers, and so how far it may be moved */
 function boardBox(){
   if(isPlate()) return plateBox || PLATES[S.mode].box();
@@ -4993,7 +5010,7 @@ function clampToBox(box){
   ty = loY > hiY ? (loY+hiY)/2 : Math.min(hiY, Math.max(loY, ty));
 }
 function clampView(){
-  if(worldMap()) return clampWorldY();
+  if(worldMap()) return worldPlateOn() ? clampWorldPlate() : clampWorldY();
   const box = boardBox();
   if(box) return clampToBox(box);
   tx = Math.min(OVER_X, Math.max(2000*(1-k) - OVER_X, tx));
@@ -6002,6 +6019,15 @@ function reachFor(cx, cy, host){
   return best ? {e: best, w: bw} : null;
 }
 
+/* The keys stop at the limits rather than stretching past them - there is no
+   gesture to give against, so there would be nothing to let go of. (Lost in
+   September with the code around it, which left both keys doing nothing.) */
+function zoomStep(factor){
+  const r = wrapRect();
+  zoomAnchor = null;
+  easeZoom(Math.min(ZOOM_MAX, Math.max(zoomFloor(), k*factor)),
+           r.left + r.width/2, r.top + r.height/2);
+}
 $('#zin').onclick = ()=> zoomStep(1.6);
 $('#zout').onclick = ()=> zoomStep(1/1.6);
 /* The zoom the game opens at, whatever it happens to be looking at. */
