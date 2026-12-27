@@ -1025,7 +1025,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v290</span>
+      <span id="build" class="caps">build 27 dec · v291</span>
     </div>
   </div>
 </div>
@@ -2030,10 +2030,10 @@ function plateStops(){
   const stops = [];
   if(main){
     const [w, h] = frameSize(main);
-    const km = Math.max(zoomFloor(), Math.min(ZOOM_MAX, zoomForSize(w, h, 0.94)));
-    if(km > whole.k * 1.02) stops.push({k: km, go: fly => frameWorld(main, {fill:true, pad:0.94, fly, ms:340})});
+    const km = Math.max(zoomFloor(), Math.min(ZOOM_MAX, coverZoom(w, h)));
+    if(km > whole.k * 1.02) stops.push({k: km, go: fly => frameWorld(main, {fill:true, k:km, fly, ms:340})});
   }
-  stops.push({k: whole.k, go: fly => frameWorld(whole.fr, {fill:true, pad:PLATE_PAD, box:whole.box, fly, ms:340})});
+  stops.push({k: whole.k, go: fly => frameWorld(whole.fr, {fill:true, k:whole.k, box:whole.box, fly, ms:340})});
   return stops;
 }
 const plateStage = stops => stops.findIndex(s => Math.abs(k - s.k) < s.k * 0.005);
@@ -2041,7 +2041,15 @@ const plateStage = stops => stops.findIndex(s => Math.abs(k - s.k) < s.k * 0.005
    that puts the continent in the middle */
 function worldPlateFit(){
   const fr = BY_CODE['CONT-' + S.continent].fr, B = worldPlateBox(fr[0]);
-  return {fr, box: B, k: Math.max(1, Math.min(ZOOM_MAX, zoomForSize(B[2] - B[0], B[3] - B[1], PLATE_PAD)))};
+  return {fr, box: B, k: Math.max(1, Math.min(ZOOM_MAX, coverZoom(B[2] - B[0], B[3] - B[1])))};
+}
+/* The zoom at which a frame fills the screen rather than fits in it: on an
+   upright phone, the full height, with the sides to be panned to - Africa as
+   big as the screen will take it, not shrunk to its width with paper above
+   and below. The top and bottom of the plate's frame just in sight. */
+function coverZoom(w, h){
+  const r = wrapRect(), m = svgCTM(), unit = (m && m.a) ? m.a : r.width / 2000;
+  return Math.max(r.width / Math.max(0.5, w * unit), 0.985 * usableBand() / Math.max(0.5, h * unit));
 }
 function layoutWorldPlate(){
   const on = worldPlateOn(), clipped = [$('#world'), layerLabels, $('#selring')];
@@ -5100,8 +5108,8 @@ function toView(cx, cy){
    something pulling against you rather than a wall you hit. */
 const ZOOM_FILL = 0.8, ZOOM_GIVE = 0.72, ZOOM_MAX = 40;
 function zoomFloor(){
-  /* a continent on its plate goes no further out than the plate, as a board does */
-  if(worldMap() && worldPlateOn()) return Math.max(1, worldPlateFit().k * ZOOM_FILL / PLATE_PAD);
+  /* a continent on its plate goes no further out than filling the screen with it */
+  if(worldMap() && worldPlateOn()) return worldPlateFit().k;
   const box = BOARDS.includes(S.mode) && boardBox();
   if(!box) return 1;                       // the globe stops at its natural size
   const r = wrapRect(), u = unitPx();
@@ -5303,7 +5311,7 @@ function frameWorld(fr, opts){
     turnTo(fr[0], true); ease(); applyView(); return;
   }
   const FILL = (opts && opts.pad) || TARGET_FILL;
-  k = Math.max(zoomFloor(), Math.min(ZOOM_MAX, zoomForSize(w, h, FILL, opts)));
+  k = opts && opts.k ? opts.k : Math.max(zoomFloor(), Math.min(ZOOM_MAX, zoomForSize(w, h, FILL, opts)));
 
   /* turning puts the frame's middle at board x 1000, and applyView keeps that
      in the centre of the screen, so only the vertical offset is left to set */
