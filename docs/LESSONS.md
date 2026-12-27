@@ -112,6 +112,14 @@ every answer given is followed by a resize as it goes. Anything on `resize`
 must not treat a height-only change as a new screen: refitting a board then
 threw the map off the place just answered (Alaska, v294).
 
+**It scrolls the page as well, and a fix for one game is a fix for all of them.**
+Chrome on an iPhone also scrolls the page up by its toolbar's height when the
+keyboard comes, however the page is pinned. The flags game was fitted to the
+visual viewport (`fitBody`) and coped; the map games were left out and showed
+the same bug months later, header off the top (v296). When a phone quirk is
+fixed in one game, ask which other games meet the same quirk, and fix them
+together. `test/kbpush.mjs` fakes the visual viewport to check it.
+
 **iOS ignores `user-scalable=no`.** Stopping the page itself zooming needs
 `touch-action` on the root and `gesturestart` refused (v270).
 

@@ -455,8 +455,6 @@ path.c.ctx.host{stroke-width:2.2;stroke-opacity:1;stroke:var(--live)}
 #flagresult.told .st{color:#8A5A0A}
 /* the face comes in one weight; the bold here was the browser's own thickening */
 #flagresult .nm{font-size:26px;font-weight:400;color:var(--ink);margin-top:2px}
-#flagresult .nt{font-size:13px;line-height:1.35;color:var(--ink-2);margin-top:5px;text-wrap:balance}
-#flagresult .nt:empty{display:none}
 /* the wrong guesses, struck through, side by side and wrapping onto another
    line only when they run out of room - over the box or the answer */
 #flagwrong{position:absolute;left:18px;right:18px;bottom:var(--tipb,76px);
@@ -974,7 +972,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
       <svg id="fx" viewBox="0 0 2000 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g id="fxscene"></g></svg>
       <div id="flagwrap">
         <div id="flagcard"><div id="flagbox"><img id="flagimg" alt="Flag to name"></div>
-          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div><div class="nt"></div></div>
+          <div id="flagresult" aria-live="polite"><div class="st"></div><div class="nm"></div></div>
           <div id="flagwrong" aria-live="polite"></div></div>
       </div>
       <canvas id="confetti"></canvas>
@@ -1037,7 +1035,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v296</span>
+      <span id="build" class="caps">build 27 dec · v297</span>
     </div>
   </div>
 </div>
@@ -1737,7 +1735,8 @@ function svgCTM(){ return svgCTMCache || (svgCTMCache = svg.getScreenCTM()); }
 let viewCache = null;
 function viewDims(){
   return viewCache || (viewCache = (() => { const vv = window.visualViewport;
-    return {w: window.innerWidth, full: window.innerHeight, vv: vv ? vv.offsetTop + vv.height : Infinity}; })());
+    return {w: window.innerWidth, full: window.innerHeight, vv: vv ? vv.offsetTop + vv.height : Infinity,
+            top: vv ? vv.offsetTop : 0, h: vv ? vv.height : 0}; })());
 }
 const dropWrapRect = () => { wrapRectCache = null; svgCTMCache = null; viewCache = null; };
 window.addEventListener('resize', dropWrapRect);
@@ -4684,7 +4683,6 @@ function flagStatus(){
     /* named: the green box says it, so no word; given away: say so */
     res.querySelector('.st').textContent = a.ok ? '' : 'Revealed';
     res.querySelector('.nm').textContent = t.name;
-    res.querySelector('.nt').textContent = noteFor(t);
   }
   wrongEl.hidden = !wrong.length;
   wrongEl.replaceChildren(...wrong.map(n => { const d = document.createElement('span'); d.textContent = n; return d; }));
@@ -6373,8 +6371,10 @@ try{ store && store.removeItem('name-the-world/kb-extra'); }catch(e){}
 find.addEventListener('focus', ()=>{ if(S.mode === 'flags') layoutFlags(); });
 /* the keyboard, arriving or leaving, can change the page's height without
    the visual viewport saying so - so the page's own resize counts too */
-window.addEventListener('resize', ()=>{ if(S.mode === 'flags') layoutFlags(); });
-if(window.visualViewport) window.visualViewport.addEventListener('scroll', ()=>{ if(S.mode === 'flags') layoutFlags(); });
+window.addEventListener('resize', ()=>{ if(S.mode === 'flags') layoutFlags(); else fitBody(); });
+/* in the map games too: Chrome scrolls the page as well as shrinking it, and
+   the body has to follow the scroll or the header goes off the top */
+if(window.visualViewport) window.visualViewport.addEventListener('scroll', ()=>{ if(S.mode === 'flags') layoutFlags(); else placeFloaters(); });
 
 /* the flag is as wide as the box under it - or, on a big screen where the box is
    small, as wide as it used to be */
@@ -6410,10 +6410,17 @@ function keyboardUp(){
    already clear of the keyboard. Predicting that, and making room ahead of it,
    was wrong in a different way each time. Fitted to what can be seen, the
    header and the card are simply in view, wherever that is. */
+/* Every game, not only flags. The map games were left out and had the same
+   bug the flags game had: tapping the box on Texas, Chrome shoved the whole
+   page up by the keyboard's height, header and the top of the map off the
+   screen and an empty band left under the box (v296). Fitted, the map is cut
+   to what is above the keyboard and the place is framed in that. */
 function fitBody(){
-  const vv = window.visualViewport, b = document.body.style;
-  const fit = vv && S.mode === 'flags';
-  const top = fit ? vv.offsetTop + 'px' : '', height = fit ? vv.height + 'px' : '', bottom = fit ? 'auto' : '';
+  /* read through viewDims, which is kept until the viewport moves: this now
+     runs on every frame of a drag in the map games too, and asking the visual
+     viewport its size can make the browser lay the page out first */
+  const b = document.body.style, fit = !!window.visualViewport, V = fit && viewDims();
+  const top = fit ? V.top + 'px' : '', height = fit ? V.h + 'px' : '', bottom = fit ? 'auto' : '';
   /* called on every frame of a drag, so the map's box is only read again
      when this has actually moved it */
   if(b.top === top && b.height === height && b.bottom === bottom) return;
@@ -6596,7 +6603,10 @@ const TERR = {
   FRO: 'A self-governing part of the Kingdom of Denmark',
 };
 const terrOf = e => S.mode === 'world' && e && !e.play && TERR[e.code] ? TERR[e.code] + '.\nNot one to name in this game.' : '';
-const noteFor = t => !t ? '' : S.mode === 'world' ? NOTES[t.code] || terrOf(t) : S.mode === 'flags' ? NOTES[t.iso] || '' : '';
+/* The map game only. A note says what the map's drawing of a border leaves
+   out, and the flags game draws no borders: on the flag card, Kenya's line
+   about the Ilemi Triangle answered a question nobody had asked. */
+const noteFor = t => !t ? '' : S.mode === 'world' ? NOTES[t.code] || terrOf(t) : '';
 function showTip(t, kind, text, hold){
   startTracking(t);
   tip.className = ''; void tip.offsetWidth;

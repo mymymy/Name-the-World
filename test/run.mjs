@@ -34,6 +34,7 @@ const ALL = [
   ['capcountry', 'and its country answers for it'],
   ['spread',     'two dots on one spot are parted, and stay home'],
   ['zoomkeys',   'the + and - keys zoom; the keyboard going moves nothing'],
+  ['kbpush',     'the keyboard coming up leaves the header and the place on screen'],
 ];
 const QUICK = ['smoke','names','scripts','ambig','enclaves','ghosts','reach'];
 
