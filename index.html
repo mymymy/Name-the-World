@@ -1040,7 +1040,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v298</span>
+      <span id="build" class="caps">build 27 dec · v299</span>
     </div>
   </div>
 </div>
@@ -5500,6 +5500,7 @@ const pointers = new Map();
 let pinchDist = 0;
 
 svg.addEventListener('pointerdown', ev=>{
+  if(!pointers.size) recheckView();        // a gesture starts from where the map really is
   pointers.set(ev.pointerId, {x:ev.clientX, y:ev.clientY});
   if(pointers.size === 2){
     const [a,b] = [...pointers.values()];
@@ -6893,6 +6894,33 @@ if(window.visualViewport){
    opening view the moment an answer was given: name Alaska, and the box
    closing, the keyboard going, carried the map off to the lower 48 while the
    confetti went off where Alaska had been. */
+/* A net under the kept boxes. The map's box, its drawing's place on the screen
+   and the window's size are kept from frame to frame and dropped only when an
+   event says they moved, and the map leaves out whatever they put off the
+   screen. On a first load in Chrome on an iPhone something moved without an
+   event: the map was taken to end two-thirds of the way down, Spain and Africa
+   were left out, and every coast crossing that line became a spike. Nothing
+   put it right but a refresh (v298). So once a second - and on load, when the
+   fonts arrive, coming back to the tab, and at the start of every touch - the
+   boxes are read afresh, and the map redrawn if they had gone stale. One read
+   a second, outside any frame, costs nothing anybody could measure. */
+function recheckView(){
+  if(document.hidden) return;
+  const r0 = wrapRectCache, m0 = svgCTMCache, v0 = viewCache;
+  if(!r0 && !m0 && !v0) return;            // nothing kept, so nothing stale
+  dropWrapRect();
+  const r = wrapRect(), m = svgCTM(), v = viewDims();
+  const same = (!r0 || (r0.left === r.left && r0.top === r.top && r0.width === r.width && r0.height === r.height)) &&
+               (!m0 || !m || (m0.a === m.a && m0.d === m.d && m0.e === m.e && m0.f === m.f)) &&
+               (!v0 || (v0.full === v.full && v0.vv === v.vv && v0.w === v.w));
+  if(same) return;
+  unitCache = 0; fitBody(); settleView();
+}
+setInterval(recheckView, 1000);
+window.addEventListener('load', recheckView);
+window.addEventListener('pageshow', recheckView);
+document.addEventListener('visibilitychange', recheckView);
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(recheckView);
 let plateW = 0;
 window.addEventListener('resize', ()=>{
   unitCache = 0; if(!bits.length) sizeCanvas();

@@ -1,6 +1,6 @@
 # Tests
 
-Eighteen programs that open the page in a real browser, tap it, type at it, and
+Nineteen programs that open the page in a real browser, tap it, type at it, and
 check what it does. No framework: each one is a plain Node script that prints
 what it found and exits non-zero if it found something wrong.
 
@@ -47,6 +47,7 @@ forgotten is a test nobody dares delete and nobody trusts either.
 | `spread` | two dots on one spot are parted, and stay home | the Vatican and Rome are drawn a sixth of a pixel apart, which no amount of zoom separates |
 | `zoomkeys` | the + and - keys zoom, on the globe and a board; and the keyboard going away does not move a board | the keys did nothing for three months after the function they call was deleted with the code around it - every test set the zoom itself, so nothing pressed them. And on the states, naming Alaska threw the map back to the lower 48 as the keyboard went: a height-only resize refitted the board |
 | `kbpush` | the header and the place stay on screen when the keyboard comes up in a map game | reported from a phone. Chrome on an iPhone shrinks the page for the keyboard and scrolls it up as well; the flags game was fitted to what can be seen and coped, the map games were not, and naming Texas put the header off the top with an empty band under the box. The visual viewport is faked, with the numbers seen on the phone |
+| `staleview` | a stale idea of where the map sits mends itself within a second | reported from a phone. On a first load the map was taken to end two-thirds of the way down the screen, and everything below was left out or drawn as spikes until a refresh. The cause was an event that never came; the test plants the stale box by hand |
 
 ## Things that have gone wrong in the tests themselves
 

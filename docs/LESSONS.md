@@ -80,6 +80,15 @@ fine outlines on zooming in, the copy kept the coarse one, and New York's blue
 line cut straight across Long Island Sound (v296). Anything that swaps
 geometry calls `syncSelRing()`.
 
+**A cache that only events can clear needs a net under it.** The map's box
+and its drawing's place on the screen are kept between frames and dropped on
+resize, scroll and the like, and the off-screen trimming trusts them. On a
+first load on an iPhone something moved without any of those events, the
+cache stayed wrong, and the map was drawn as spikes with Spain and Africa
+missing until a refresh (v298). `recheckView` reads them afresh once a second
+and on load, fonts, tab return and touch, and redraws only if they had gone
+stale. Anything that trusts a kept measurement should have such a check.
+
 ## Map data
 
 **A new data source has new holes.** Natural Earth keeps apart places the game
