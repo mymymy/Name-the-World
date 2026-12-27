@@ -969,6 +969,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
           <g id="dots"></g>
           <g id="labels" class="hide"></g>
         </g>
+        <rect id="repaint" x="-100000" y="-100000" width="200000" height="200000" fill="#000" fill-opacity="0.001" pointer-events="none"></rect>
       </svg>
       <svg id="fx" viewBox="0 0 2000 1000" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g id="fxscene"></g></svg>
       <div id="flagwrap">
@@ -1036,7 +1037,7 @@ path.c.lit,circle.dot.lit{stroke:var(--ok);stroke-width:3}
     </nav>
 
     <div id="homefoot">
-      <span id="build" class="caps">build 27 dec · v295</span>
+      <span id="build" class="caps">build 27 dec · v296</span>
     </div>
   </div>
 </div>
@@ -1717,7 +1718,8 @@ function partial(text){
 }
 
 /* ============ map ============ */
-const scene = $('#scene'), svg = $('#map'), wrap = $('#mapwrap'), fxScene = $('#fxscene');
+const scene = $('#scene'), svg = $('#map'), wrap = $('#mapwrap'), fxScene = $('#fxscene'), repaintRect = $('#repaint');
+let repaintFlip = false;
 /* The map's box on the screen, read once and kept. Asked for after the names
    had been moved and resized, it made the browser lay the whole page out
    again - several times a frame while the map was dragged or pinched, which
@@ -1876,6 +1878,10 @@ function usDetail(){
     const d = want && usHi[e.code] ? usHi[e.code] : e.d;
     for(const n of (nodes[e.code] || [])) if(n.tagName === 'path') n.setAttribute('d', d);
   }
+  /* the selected state's outline is a copy drawn on top - copied again, or it
+     keeps the old one: New York's blue line cut straight across Long Island
+     Sound over the fine coast beneath it */
+  syncSelRing();
   const fine = $('#usctxfine');
   if(want && fine){ $('#usctx').removeAttribute('d'); fine.removeAttribute('display'); }
   else { if(fine) fine.setAttribute('display', 'none'); $('#usctx').setAttribute('d', usHi._ctxLo || US_CTX); }
@@ -5035,6 +5041,13 @@ function applyView(turning){
   const x = worldMap() ? 1000*(1-k) : tx;
   scene.setAttribute('transform', `translate(${x.toFixed(2)} ${ty.toFixed(2)}) scale(${k.toFixed(4)})`);
   fxScene.setAttribute('transform', scene.getAttribute('transform'));
+  /* WebKit - Safari, and Chrome on an iPhone - does not always repaint what the
+     map has just moved off: zooming the states out left the bottom of the
+     plate, its frame and a strip of sea behind at every step, stacked down the
+     screen. A sheet over the whole map, invisible and nudged each time the map
+     moves, makes it repaint all of it, which it was about to do anyway for a
+     map that has moved as a whole. */
+  repaintRect.setAttribute('width', (repaintFlip = !repaintFlip) ? '200000' : '200001');
   sizeDots();
   sizeLabels();
   if(!turning) declutter();

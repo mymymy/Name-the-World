@@ -74,6 +74,12 @@ and look for what WebKit is known to do worse: redrawing whole SVGs, and
 `vector-effect: non-scaling-stroke` on long paths, which it recomputes on every
 draw.
 
+**A copy of a shape goes stale when the shape changes.** The selected state's
+outline is a copy of its path drawn on top; when the states switched to their
+fine outlines on zooming in, the copy kept the coarse one, and New York's blue
+line cut straight across Long Island Sound (v296). Anything that swaps
+geometry calls `syncSelRing()`.
+
 ## Map data
 
 **A new data source has new holes.** Natural Earth keeps apart places the game
@@ -108,6 +114,13 @@ threw the map off the place just answered (Alaska, v294).
 
 **iOS ignores `user-scalable=no`.** Stopping the page itself zooming needs
 `touch-action` on the root and `gesturestart` refused (v270).
+
+**WebKit leaves stale pixels where the map has moved off.** Zooming the states
+out left the plate's bottom edge, frame and a strip of sea behind at every
+step, stacked down the screen (v296). `#repaint`, an invisible sheet over the
+whole map nudged in `applyView`, makes it repaint everything; it costs nothing
+measurable, since a map that moves as a whole is repainted anyway. Unverified
+here (no WebKit) - if the smear comes back, this is where to look.
 
 **WebKit is not Chromium.** `em` in SVG `tspan` offsets and stale layout after
 changing them differ; rebuild tspans with absolute positions. Nothing here runs
