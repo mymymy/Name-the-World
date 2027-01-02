@@ -152,6 +152,16 @@ WebKit, so anything WebKit-specific needs checking on a phone.
 
 ## Process
 
+**The flag lines have a voice, and it is the owner's.** Worked out in review:
+a small story or consequence beats a stock meaning (Monaco complained, and
+Indonesia kept it; Romania said it was keeping its flag); say what is in an
+emblem and why, since that is what the player is looking at; full sentences,
+never telegraphese ("Thought to be the oldest", not "Thought the oldest");
+up to about four lines on the card when the story needs it. Quips are
+allowed, rarely, and in the owner's register - two or three plain words after
+the facts ("So there.") - never a clever aside, and never on war, guns or
+anything people died for. Generic wit was turned down every time.
+
 **Facts written from memory get checked against a source before they ship.**
 The 199 flag lines were written from memory; checked against each flag's
 Wikipedia article, 46 were wrong or unsupported - wrong dates (Cambodia's
